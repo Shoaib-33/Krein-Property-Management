@@ -17,7 +17,7 @@ import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -402,8 +402,10 @@ def book(conn, company_id, line_id, allocations, user_id, tenant_id, reason):
             if n:
                 conn.execute("UPDATE payment_notices SET status='confirmed',bank_line_id=?,confirmed_at=? WHERE id=?", (line_id, now(), n[0]))
         number = invoice.get('number') or conn.execute('SELECT number FROM invoices WHERE id=?', (invoice['id'],)).fetchone()[0]
-        from .co_tenants import notify_payment   # only now (booked = approved): the payer, and on a shared home whose part it was
-        notify_payment(conn, invoice['id'], payer, amount, 'confirmed by the bank statement')
+        quiet = conn.execute('SELECT quiet FROM invoices WHERE id=?', (invoice['id'],)).fetchone()
+        if not (quiet and quiet[0]):   # an invoice marked as sent without telling the tenant: the payment is booked without a message too
+            from .co_tenants import notify_payment   # only now (booked = approved): the payer, and on a shared home whose part it was
+            notify_payment(conn, invoice['id'], payer, amount, 'confirmed by the bank statement')
     first = allocations[0][0]['id'] if allocations else None
     conn.execute("UPDATE bank_lines SET status='booked',tenant_id=?,invoice_id=?,reason=?,decided_by=?,decided_at=? WHERE id=?", (tenant_id, first, reason, user_id, now(), line_id))
     if tenant_id and line['iban']:
@@ -529,8 +531,46 @@ def bank_lines(company_id: int, status: str = 'check', page: int = 1, period: st
         imports = [dict(r) for r in conn.execute(f'SELECT b.id,b.filename,b.format,b.lines,b.booked,b.created_at,u.name user_name FROM bank_imports b LEFT JOIN users u ON u.id=b.created_by WHERE b.company_id=? AND {imports_whose} ORDER BY b.id DESC LIMIT 20', (company_id,))]
         mode = saved_mode(conn, company_id, reach)
         to_approve = conn.execute(f"SELECT COUNT(*) FROM bank_lines l WHERE l.company_id=? AND {whose} AND l.status='suggested' AND l.certain=1", (company_id,)).fetchone()[0]
+        since = rematch_since(conn, company_id) if reach.owner_id is None else ''
     history_ready = sum(1 for r in rows if (r.get('history_hint') or {}).get('tenant_id')) if status == 'check' else 0
-    return {'items': rows, 'total': total, 'counts': counts, 'imports': imports, 'own_account': reach.owner_id is not None, 'mode': mode, 'to_approve': to_approve, 'history_ready': history_ready}
+    return {'items': rows, 'total': total, 'counts': counts, 'imports': imports, 'own_account': reach.owner_id is not None, 'mode': mode, 'to_approve': to_approve, 'history_ready': history_ready, 'rematch_since': since}
+
+
+def rematch_since(conn, company_id):
+    """The day after the newest payment in the rent workbook: earlier payments are already in the baseline."""
+    row = conn.execute('SELECT MAX(last_paid_on) FROM rent_baselines WHERE company_id=?', (company_id,)).fetchone()
+    return (date.fromisoformat(row[0]) + timedelta(days=1)).isoformat() if row and row[0] else ''
+
+
+@router.post('/api/bank/rematch')
+def rematch(data: dict, user=Depends(current_user)):
+    """Run the matching again on payments still waiting to be checked (for example after invoices were sent).
+    Nothing is booked or sent: a certain match waits for approval, like an import in review mode."""
+    company_id = int(data.get('company_id') or 0)
+    since = str(data.get('since') or '')[:10]
+    if since:
+        try:
+            date.fromisoformat(since)
+        except ValueError:
+            raise HTTPException(422, 'The date is not valid.')
+    out = {'checked': 0, 'to_approve': 0, 'suggested': 0, 'unmatched': 0}
+    with transaction() as conn:
+        reach = bank_reach(conn, user, company_id)
+        conn.scope = None
+        whose = 'owner_id IS NULL' if reach.owner_id is None else f'owner_id IN ({",".join(str(int(o)) for o in conn.bank_owner_ids)})'
+        for row in conn.execute(f"SELECT * FROM bank_lines WHERE company_id=? AND {whose} AND status IN ('suggested','unmatched') AND booked_on>=? ORDER BY booked_on,id", (company_id, since or '0000')).fetchall():
+            line = dict(row)
+            status, tenant, allocations, reason = match(conn, company_id, line, reach)
+            certain = status == 'booked'
+            if certain:
+                status, reason = 'suggested', 'Match found: ' + reason
+                out['to_approve'] += 1
+            else:
+                out[status] += 1
+            conn.execute('UPDATE bank_lines SET status=?,tenant_id=?,invoice_id=?,reason=?,certain=? WHERE id=?', (status, tenant, allocations[0][0]['id'] if allocations else None, reason, int(certain), line['id']))
+            out['checked'] += 1
+        audit(conn, user['id'], company_id, 'rematched', 'bank_statement', None, {**out, 'since': since})
+    return out
 
 
 @router.get('/api/bank/open-invoices')

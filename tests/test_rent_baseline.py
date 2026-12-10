@@ -163,5 +163,34 @@ class RentBaselineTests(unittest.TestCase):
         self.assertIn(one, [x['contract_id'] for x in r['unpaid'] + r['partly']])
         self.assertTrue(all(x['balance_cents'] > 0 for x in r['unpaid'] + r['partly']))
 
+    def test_match_again_after_quiet_release_books_without_telling_the_tenant(self):
+        from unittest import mock
+        with db.transaction() as conn:
+            issue_month(conn, 1, '2026-01', 1)
+            conn.execute("UPDATE invoices SET released_at=NULL WHERE period='2026-01'")   # still drafts when the statement comes in
+            conn.execute('DELETE FROM tenant_bank_accounts')
+            inv = dict(conn.execute("SELECT i.*,c.tenant_id,t.name FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN tenants t ON t.id=c.tenant_id "
+                                    "WHERE i.period='2026-01' AND (SELECT COALESCE(SUM(amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)>0 ORDER BY i.id LIMIT 1").fetchone())
+            conn.execute("INSERT INTO tenant_bank_accounts(company_id,tenant_id,iban,holder,source,created_at) VALUES(1,?,?,?,'staff','2026-01-01')", (inv['tenant_id'], 'NL91ABNA0417164300', inv['name']))
+            imp = conn.execute("INSERT INTO bank_imports(company_id,filename,format,sha256,lines,created_by,created_at,mode) VALUES(1,'f.xml','CAMT.053','x',2,1,'2026-01-05','review')").lastrowid
+            for day, ref in (('2025-12-20', 'old'), ('2026-01-03', 'new')):
+                conn.execute("INSERT INTO bank_lines(company_id,import_id,dedupe,booked_on,amount_cents,iban,name,description,bank_ref,status,reason,created_at) VALUES(1,?,?,?,?,?,?,?,?,'suggested','nothing is open','2026-01-05')",
+                             (imp, ref, day, inv['total_cents'], 'NL91ABNA0417164300', inv['name'], 'huur', ref))
+            conn.execute("INSERT INTO rent_baselines(company_id,property_id,last_period,last_paid_on,created_at) VALUES(1,5,'2025-12','2026-01-02','2026-01-05')")
+        self.assertEqual(self.client.post('/api/invoices/release', json={'company_id': 1, 'period': '2026-01', 'quiet': True}).status_code, 200)
+        lines = self.client.get('/api/bank/lines?company_id=1').json()
+        self.assertEqual(lines['rematch_since'], '2026-01-03')   # the day after the newest workbook payment
+        r = self.client.post('/api/bank/rematch', json={'company_id': 1, 'since': lines['rematch_since']}).json()
+        self.assertEqual((r['checked'], r['to_approve']), (1, 1))   # the payment before the date is left alone
+        self.assertEqual(self.client.post('/api/bank/rematch', json={'company_id': 1, 'since': 'x'}).status_code, 422)
+        with mock.patch('app.co_tenants.notify_payment') as told:
+            self.assertEqual(self.client.post('/api/bank/approve-all', json={'company_id': 1}).json()['approved'], 1)
+            told.assert_not_called()
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM bank_lines WHERE bank_ref='new'").fetchone()[0], 'booked')
+            self.assertEqual(conn.execute("SELECT status FROM bank_lines WHERE bank_ref='old'").fetchone()[0], 'suggested')
+            self.assertEqual(conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (inv['id'],)).fetchone()[0], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -162,7 +162,8 @@
     });
     const approveAll = ui.tab === 'check' && ui.data.to_approve ? `<div class="notice bank-approve-all"><span><strong>${ui.data.to_approve} match${ui.data.to_approve === 1 ? '' : 'es'} found, waiting for your approval.</strong> Check them with Show in statement, then approve one by one or all at once. The tenant is told only after approval.</span>${btn(`Approve all ${ui.data.to_approve}`, 'approve-all', '', 'small primary')}</div>` : '';
     const pastAll = ui.tab === 'check' && ui.data.history_ready ? `<div class="notice bank-approve-all"><span><strong>${ui.data.history_ready} payment${ui.data.history_ready === 1 ? '' : 's'} from a known tenant with no invoice to book on.</strong> For months before Krein: save them as manual payments on each tenant’s page. Nothing is sent to the tenant.</span>${btn(`Save all ${ui.data.history_ready} as manual payments`, 'history-all', '', 'small primary')}</div>` : '';
-    const list = approveAll + pastAll + panel(ui.tab === 'check' ? 'Payments to check' : ui.tab === 'booked' ? 'Booked payments' : ui.tab === 'history' ? 'Saved as manual payments' : 'Ignored payments',
+    const again = ui.tab === 'check' && ui.data.total ? `<div class="notice bank-approve-all"><span><strong>Sent invoices after importing?</strong> Match again checks the waiting payments once more against the invoices that are open now. Nothing is booked or sent: matches wait for your approval.</span>${btn('Match again', 'rematch', '', 'small')}</div>` : '';
+    const list = approveAll + pastAll + again + panel(ui.tab === 'check' ? 'Payments to check' : ui.tab === 'booked' ? 'Booked payments' : ui.tab === 'history' ? 'Saved as manual payments' : 'Ignored payments',
       ui.tab === 'check' ? 'Confirm books the payment on the invoice you choose. Ignore is for money that is not rent.' : '',
       table(['Date', 'Payer', 'Amount', 'Description', 'Krein\'s match', ''], rowsHtml, ui.tab === 'check' ? 'Nothing to check. Every imported payment is booked or ignored.' : 'Nothing here yet.'));
     const imports = (ui.data.imports || []).length ? panel('Imported files', '', table(['File', 'Format', 'Payments', 'Booked automatically', 'By', 'When'],
@@ -258,9 +259,16 @@
         el.disabled = true; const r = await api('/api/bank/history-all', {method: 'POST', body: {company_id: state.company}});
         toast(`${r.saved} payment(s) saved as manual payments.` + (r.skipped ? ` ${r.skipped} not saved: that month already has the same amount entered by hand. They stay on the list.` : '')); ui.data = null; await refresh(); await load(); return;
       }
-      if (act === 'approve') { el.disabled = true; await api(`/api/bank/lines/${id}/approve`, {method: 'POST', body: {}}); toast('Payment approved and booked. The tenant has been told.'); await refresh(); await load(); return; }
+      if (act === 'rematch') {
+        formModal('Match again', [['since', 'Payments booked by the bank from', 'date', {value: ui.data.rematch_since || '', required: false}]],
+          async d => { const r = await api('/api/bank/rematch', {method: 'POST', body: {company_id: state.company, since: d.since || ''}});
+            toast(`${r.checked} payment(s) checked: ${r.to_approve} match(es) waiting for approval, ${r.suggested + r.unmatched} to check.`); ui.data = null; await load(); },
+          {intro: 'Earlier payments are left as they are. The date is filled in with the day after the last payment in the rent workbook, because those are already in the starting point.', submit: 'Match again'});
+        return;
+      }
+      if (act === 'approve') { el.disabled = true; await api(`/api/bank/lines/${id}/approve`, {method: 'POST', body: {}}); toast('Payment approved and booked.'); await refresh(); await load(); return; }
       if (act === 'approve-all') {
-        if (!confirm(`Approve all ${ui.data.to_approve} matches? Each is booked and its tenant gets "Payment received".`)) return;
+        if (!confirm(`Approve all ${ui.data.to_approve} matches? Each is booked and its tenant gets "Payment received" (not for invoices marked as sent without telling the tenant).`)) return;
         el.disabled = true; const r = await api('/api/bank/approve-all', {method: 'POST', body: {company_id: state.company}});
         toast(`${r.approved} payment(s) approved${r.skipped ? `, ${r.skipped} no longer fit and stay on the list` : ''}.`); await refresh(); await load(); return;
       }
