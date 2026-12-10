@@ -784,7 +784,8 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .bank-next-dot{width:9px;height:9px;border-radius:50%;flex:none;background:#5d82a6}.bank-next-dot.green{background:var(--green)}.bank-next-dot.amber{background:#d29a2f}
 .bank-next-copy{flex:1;min-width:0}.bank-next-copy strong{display:block;font-size:13px;color:var(--ink);font-weight:650}.bank-next-copy small{display:block;font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5}
 .bank-next-row .button{flex:none}
-.np-scroll{max-height:440px;overflow:auto;border-bottom:1px solid #eef1ed}.np-scroll th{position:sticky;top:0;z-index:1}
+.np-scroll{border-bottom:1px solid #eef1ed}.np-scroll .table-wrap{max-height:440px;overflow:auto}.np-scroll th,.bank-scroll th{position:sticky;top:0;z-index:1}
+.bank-scroll .table-wrap{max-height:620px;overflow:auto}
 .np-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 23px 14px;font-size:12px}
 .np-pgs{display:flex;gap:4px;align-items:center}.np-gap{padding:0 4px;color:var(--muted)}
 .np-pg{min-width:30px;height:30px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12px;color:var(--ink);padding:0 8px}

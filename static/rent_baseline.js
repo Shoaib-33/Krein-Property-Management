@@ -87,9 +87,11 @@
   renderPage = () => {
     const html = base();
     if (state.page !== 'bank' || !state.company || !ROLES.includes(company().role)) return html;
-    const at = html.indexOf('<section class="panel"><div class="panel-header"><div><h2>Import a bank statement');
-    const p = panelHtml() + notPaidHtml();
-    return at < 0 ? html + p : html.slice(0, at) + p + html.slice(at);
+    // daily work first (import, check the payments), then who has not paid, then the files; the one-time workbook last
+    const end = html.lastIndexOf('</div>');
+    const files = html.indexOf('<section class="panel"><div class="panel-header"><div><h2>Imported files');
+    const at = files < 0 ? end : files;
+    return html.slice(0, at) + notPaidHtml() + html.slice(at, end) + panelHtml() + html.slice(end);
   };
 
   // ---------- the preview ----------

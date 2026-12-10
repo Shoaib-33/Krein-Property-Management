@@ -170,7 +170,7 @@
       `<div class="bank-next-row"><span class="bank-next-dot ${tone}"></span><div class="bank-next-copy"><strong>${e(title)}</strong><small>${e(text)}</small></div>${b}</div>`).join('')}</section>` : '';
     const list = next + panel(ui.tab === 'check' ? 'Payments to check' : ui.tab === 'booked' ? 'Booked payments' : ui.tab === 'history' ? 'Saved as manual payments' : 'Ignored payments',
       ui.tab === 'check' ? 'Confirm books the payment on the invoice you choose. Ignore is for money that is not rent.' : '',
-      table(['Date', 'Payer', 'Amount', 'Description', 'Krein\'s match', ''], rowsHtml, ui.tab === 'check' ? 'Nothing to check. Every imported payment is booked or ignored.' : 'Nothing here yet.'));
+      '<div class="bank-scroll">' + table(['Date', 'Payer', 'Amount', 'Description', 'Krein\'s match', ''], rowsHtml, ui.tab === 'check' ? 'Nothing to check. Every imported payment is booked or ignored.' : 'Nothing here yet.') + '</div>');
     const imports = (ui.data.imports || []).length ? panel('Imported files', '', table(['File', 'Format', 'Payments', 'Booked automatically', 'By', 'When'],
       ui.data.imports.map(i => [e(i.filename), e(i.format), String(i.lines), String(i.booked), e(i.user_name || ''), e(dateLabel(i.created_at.slice(0, 10)))]))) : '';
     return heading('Match bank payments to invoices', 'Upload the statement from your bank. Krein recognises who paid by the invoice number in the description or the tenant\'s bank account, and books it.', '', 'FINANCE')
