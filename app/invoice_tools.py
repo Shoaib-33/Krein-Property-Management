@@ -204,12 +204,17 @@ def email_invoice(invoice_id: int, user=Depends(current_user)):
     return {'ok': True, 'result': {'queued': 1}}
 
 
-def release_one(conn, inv, user):
-    """Send a draft invoice to the tenant: it becomes visible in the portal, the tenant is alerted and the email is queued."""
+def release_one(conn, inv, user, quiet=False):
+    """Send a draft invoice to the tenant: it becomes visible in the portal, the tenant is alerted and the email is queued.
+    quiet: the invoice counts as sent (bank payments are matched to it) but the tenant gets no email, no alert and no
+    payment reminders; the office follows the payment itself."""
     from .email_delivery import queue_invoice
     from .portal_access import notify_staff, notify_tenant
     c = conn.execute('SELECT c.id,c.tenant_id,t.name tenant_name,t.email tenant_email FROM contracts c JOIN tenants t ON t.id=c.tenant_id WHERE c.id=?', (inv['contract_id'],)).fetchone()
-    conn.execute('UPDATE invoices SET released_at=? WHERE id=?', (now(), inv['id']))
+    conn.execute('UPDATE invoices SET released_at=?,quiet=? WHERE id=?', (now(), 1 if quiet else 0, inv['id']))
+    if quiet:
+        audit(conn, user['id'], inv['company_id'], 'released_quietly', 'invoice', inv['id'], {'number': inv['number']})
+        return
     queue_invoice(conn, {'id': inv['id'], 'company_id': inv['company_id'], 'contract_id': inv['contract_id']}, c['tenant_email'])
     if conn.execute('SELECT 1 FROM portal_accounts WHERE tenant_id=? AND company_id=? AND enabled=1', (c['tenant_id'], inv['company_id'])).fetchone():
         notify_tenant(conn, c['id'], 'Monthly rent bill ready', f'Invoice {inv["number"]} for {inv["period"]} is available. Amount: {euros(inv["total_cents"])}. Due: {inv["due_date"]}.', 'payments')
@@ -219,12 +224,13 @@ def release_one(conn, inv, user):
 
 
 @router.post('/api/invoices/{invoice_id}/release')
-def release_invoice(invoice_id: int, user=Depends(current_user)):
+def release_invoice(invoice_id: int, data: dict = None, user=Depends(current_user)):
+    quiet = bool((data or {}).get('quiet'))
     with transaction() as conn:
         inv = record(conn, 'invoices', invoice_id, user, FINANCE + ('landlord',))
         if inv['released_at']:
             raise HTTPException(409, 'This invoice was already sent to the tenant.')
-        release_one(conn, inv, user)
+        release_one(conn, inv, user, quiet)
     from .email_delivery import kick
     kick()
     return {'ok': True, 'email': {'queued': 1}}
@@ -235,6 +241,7 @@ def release_many(data: dict, user=Depends(current_user)):
     """Send every draft invoice of the company (optionally one month) in one go."""
     company_id = int(data.get('company_id') or 0)
     period = str(data.get('period') or '')[:7]
+    quiet = bool(data.get('quiet'))
     with transaction() as conn:
         authorize(conn, user, company_id, FINANCE + ('landlord',))
         scope = getattr(conn, 'scope', None)
@@ -242,10 +249,10 @@ def release_many(data: dict, user=Depends(current_user)):
         for row in drafts:
             if scope is not None and row['contract_id'] not in scope.contracts:
                 continue   # a landlord only releases his own invoices
-            release_one(conn, dict(row), user)
+            release_one(conn, dict(row), user, quiet)
     from .email_delivery import kick
     kick()
-    return {'released': len([d for d in drafts if scope is None or d['contract_id'] in scope.contracts]), 'email': {'queued': True}}
+    return {'released': len([d for d in drafts if scope is None or d['contract_id'] in scope.contracts]), 'quiet': quiet, 'email': {'queued': not quiet}}
 
 
 @router.post('/api/companies/{company_id}/bill-day')

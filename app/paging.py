@@ -16,7 +16,7 @@ from .security import authorize, current_user
 router = APIRouter()
 FINANCE = ('manager', 'finance')
 WINDOW_MONTHS = 3
-INVOICE_COLUMNS = 'i.id,i.company_id,i.contract_id,i.number,i.period,i.due_date,i.basic_cents,i.service_cents,i.total_cents,i.created_at,i.released_at'
+INVOICE_COLUMNS = 'i.id,i.company_id,i.contract_id,i.number,i.period,i.due_date,i.basic_cents,i.service_cents,i.total_cents,i.created_at,i.released_at,i.quiet'
 TABS = ('all', 'draft', 'sent', 'overdue', 'paid')   # draft: not sent yet; sent: waiting for payment; overdue: past the grace days
 BALANCE = '(SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)'
 
@@ -136,6 +136,8 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
     for i in items:
         if i['released_at'] is None:
             i['email_note'] = 'Draft: not sent to the tenant yet'
+        elif i.get('quiet') and i['email_status'] is None:
+            i['email_note'] = 'Marked as sent without telling the tenant'
         elif i['email_status'] is None:
             i['email_note'] = ('Email is not set up' if not configured else 'Tenant has no valid email' if '@' not in (i['tenant_email'] or '') else 'Not sent yet')
         elif i['email_status'] == 'queued' and not configured:

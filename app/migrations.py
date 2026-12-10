@@ -666,6 +666,23 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V72: the starting point of the rent administration per home, from the landlord's rent workbook (app/rent_baseline.py):
+# the rent expected and the last month paid
+V72 = '''
+CREATE TABLE rent_baselines (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id), property_id INTEGER NOT NULL REFERENCES properties(id), contract_id INTEGER REFERENCES contracts(id),
+ source_title TEXT NOT NULL DEFAULT '', expected_cents INTEGER, last_period TEXT, last_paid_on TEXT, last_paid_cents INTEGER,
+ created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, UNIQUE(company_id, property_id)
+);
+'''
+
+# V71: an invoice released without telling the tenant (invoices.quiet): no email, no portal alert and no payment reminders;
+# the office follows the payment itself (for example the first month after taking over an administration)
+V71 = '''
+ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0
+'''
+
 # V70: the date from which the rent of a contract may go up (set by the landlord per contract); the reminder comes two
 # months before it, every year, instead of a reminder on every contract's anniversary
 V70 = '''
@@ -1249,6 +1266,17 @@ CREATE INDEX documents_inspection ON documents(inspection_id);
     70: '''
 ALTER TABLE contracts ADD COLUMN increase_from TEXT;
 ''',
+    71: '''
+ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
+''',
+    72: '''
+CREATE TABLE rent_baselines (
+ id BIGSERIAL PRIMARY KEY,
+ company_id BIGINT NOT NULL REFERENCES companies(id), property_id BIGINT NOT NULL REFERENCES properties(id), contract_id BIGINT REFERENCES contracts(id),
+ source_title TEXT NOT NULL DEFAULT '', expected_cents BIGINT, last_period TEXT, last_paid_on TEXT, last_paid_cents BIGINT,
+ created_by BIGINT REFERENCES users(id), created_at TEXT NOT NULL, UNIQUE(company_id, property_id)
+);
+''',
 }
 
 
@@ -1755,6 +1783,12 @@ def migrate(conn):
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=70').fetchone():
             conn.execute(V70.strip())
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (70, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=71').fetchone():
+            conn.execute(V71.strip())
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (71, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=72').fetchone():
+            conn.execute(V72.strip())
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (72, now()))
         conn.commit()
     except Exception:
         conn.rollback()

@@ -377,11 +377,12 @@ def process_overdue_invoices(company_id=None):
                 age=(today-due).days
                 if age<=GRACE_DAYS:   # a few days for the transfer to arrive before anything is sent
                     continue
+                quiet=bool(inv['quiet']) if 'quiet' in inv.keys() else False   # released without telling the tenant: the office follows it, nothing goes to the tenant
                 if not case:
                     case_id=insert(conn,'arrears_cases',{'company_id':company,'contract_id':inv['contract_id'],'invoice_id':inv['id'],'status':'open','created_at':now(),'updated_at':now()})
                     created+=1
                     active=conn.execute('SELECT 1 FROM portal_accounts a JOIN contract_people c ON c.tenant_id=a.tenant_id AND c.company_id=a.company_id WHERE c.contract_id=? AND a.enabled=1',(inv['contract_id'],)).fetchone()
-                    if active:
+                    if active and not quiet:
                         notify_tenant(conn,inv['contract_id'],'Rent payment reminder',f'Invoice {inv["number"]} still has an outstanding balance. Please pay using your agreed payment method, submit proof in Krein, or contact your property manager. Balance: {euros(balance)}.','payments')
                         insert(conn,'arrears_events',{'company_id':company,'case_id':case_id,'step':'friendly_reminder_sent','occurred_on':today.isoformat(),'note':'In-app reminder sent. External payment methods remain unchanged.','created_at':now()})
                     else:
@@ -396,9 +397,9 @@ def process_overdue_invoices(company_id=None):
                     insert(conn,'arrears_events',{'company_id':company,'case_id':case['id'],'step':'follow_up_resumed','occurred_on':today.isoformat(),'note':'The 30-day support pause ended.','created_at':now()})
                 elif case['status']=='paused':
                     continue
-                if age < 8:
+                if age < 8 and not quiet:
                     queue_reminder(conn, inv, 'overdue_friendly', inv['tenant_email'])
-                if age >= 8:
+                if age >= 8 and not quiet:
                     queue_reminder(conn, inv, 'overdue_followup', inv['tenant_email'])
                 task(conn,company,inv['contract_id'],f'Call tenant about overdue invoice {inv["number"]}',(due+timedelta(days=7)).isoformat(),'Arrears','Finance team')
                 if age>=8 and not conn.execute('SELECT 1 FROM arrears_events WHERE case_id=? AND step="written_reminder_sent"',(case['id'],)).fetchone():
@@ -2256,6 +2257,8 @@ from .maintenance import router as maintenance_router
 app.include_router(maintenance_router)
 from .indexation import router as indexation_router
 app.include_router(indexation_router)
+from .rent_baseline import router as rent_baseline_router
+app.include_router(rent_baseline_router)
 from .opening_arrears import router as opening_arrears_router
 app.include_router(opening_arrears_router)
 from .contract_edit import router as contract_edit_router

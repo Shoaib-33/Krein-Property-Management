@@ -184,9 +184,14 @@
     'send-all': async () => {
       const month = window.pagerFilter ? window.pagerFilter('invoices').period || '' : '';
       const n = rows('invoices').filter(i => !i.released_at && (!month || i.period === month)).length;
-      if (!confirm(`Send all ${n} draft invoice${n === 1 ? '' : 's'}${month ? ' for ' + month : ''} to the tenants now?`)) return;
-      const r = await api('/api/invoices/release', {method: 'POST', body: {company_id: state.company, period: month}});
-      await refresh(); toast(`${r.released} invoice${r.released === 1 ? '' : 's'} sent to the tenants.`);
+      // email the tenants, or only mark the invoices as sent so bank payments are matched to them (no email, alert or reminders)
+      formModal(`Send ${n} draft invoice${n === 1 ? '' : 's'}${month ? ' for ' + month : ''}`, [selectField('how', 'How', [
+          ['email', 'Send to the tenants (email and tenant portal)'], ['quiet', 'Mark as sent without telling the tenants']], {value: 'email', wide: true,
+          hint: 'Without telling the tenants: no email, no alert and no payment reminders. Bank payments are matched to these invoices; the office follows up itself.'})],
+        async v => {
+          const r = await api('/api/invoices/release', {method: 'POST', body: {company_id: state.company, period: month, quiet: v.how === 'quiet'}});
+          await refresh(); setTimeout(() => toast(r.quiet ? `${r.released} invoice${r.released === 1 ? '' : 's'} marked as sent. The tenants were not told.` : `${r.released} invoice${r.released === 1 ? '' : 's'} sent to the tenants.`), 50);
+        }, {submit: 'Continue'});
     },
     'bill-day': async el => {
       await api(`/api/companies/${company().id}/bill-day`, {method: 'POST', body: {day: Number(el.value)}});
