@@ -355,9 +355,14 @@ def list_baselines(company_id: int, user=Depends(current_user)):
 
 # ---------- the history: missing and short months, from the workbook ----------
 def cutoff(conn, company_id):
-    """The last month the workbook covers: the newest month with a payment. Later months are not counted as missing."""
-    row = conn.execute('SELECT MAX(period) FROM rent_workbook_months WHERE company_id=? AND paid_cents>0', (company_id,)).fetchone()
-    return row[0] if row and row[0] else None
+    """The last month the workbook covers: the newest month in which at least half as many homes paid as in the busiest month.
+    A few tenants paying next month early do not make that month count as missing for everyone else. Later months are not counted."""
+    rows = conn.execute('SELECT period,COUNT(DISTINCT property_id) FROM rent_workbook_months WHERE company_id=? AND paid_cents>0 GROUP BY period',
+                        (company_id,)).fetchall()
+    if not rows:
+        return None
+    most = max(r[1] for r in rows)
+    return max(r[0] for r in rows if r[1] * 2 >= most)
 
 
 def month_state(due, paid):

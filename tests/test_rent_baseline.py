@@ -212,6 +212,13 @@ class RentBaselineTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [row]}).json(), {'saved': 1})   # again: replaced
         with db.connect() as conn:
             self.assertEqual(conn.execute('SELECT COUNT(*) FROM rent_workbook_months WHERE property_id=5').fetchone()[0], 24)
+            others = [r[0] for r in conn.execute('SELECT id FROM properties WHERE company_id=1 AND id<>5 ORDER BY id LIMIT 3')]
+            for pid in others:   # three more homes paid November; one of them already paid December too
+                conn.execute("INSERT INTO rent_workbook_months(company_id,property_id,period,due_cents,paid_cents) VALUES(1,?,'2026-11',1000,1000)", (pid,))
+            conn.execute("INSERT INTO rent_workbook_months(company_id,property_id,period,due_cents,paid_cents) VALUES(1,?,'2026-12',1000,1000)", (others[-1],))
+            conn.commit()
+        # one home paying December early does not make December missing for the others
+        self.assertEqual(self.client.get('/api/rent-baseline/history?company_id=1&property_id=5').json()['until'], '2026-11')
 
     def test_payment_of_the_workbook_rent_is_a_sure_match(self):
         from app.banking import match
