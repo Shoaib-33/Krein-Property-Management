@@ -208,8 +208,8 @@
     modal('Missing and short months', `<p class="modal-note">${e(`From the rent workbook, up to ${d.until ? MONTH(d.until) : '—'}. Still owed is all rent due minus all paid, so a month paid late counts as paid. Nothing is sent to tenants.`)}</p>
       <div class="rh-sum"><span><strong>${d.homes.length}</strong> ${e('homes')}</span><span><strong class="late-text">${eur(d.owed_cents)}</strong> ${e('still owed')}</span></div>
       <div class="rb-table np-scroll">${table(['Home', 'Months missing', 'Months too little', 'Still owed'], rows, 'No missing or short months in the rent workbook.')}</div>
-      ${differ.length ? `<h3 class="np-h">${e('Rent in the workbook differs from the contract')} <span>${differ.length}</span></h3><p class="modal-note">${e('A payment of the workbook rent is still recognised. Check the contract rent of these homes.')}</p>
-      <div class="rb-table">${table(['Home', 'Workbook', 'Contract', 'Difference'], differ)}</div>` : ''}`);
+      ${differ.length ? `<h3 class="np-h">${e('The rent in the Excel is not the same as in the contract')} <span>${differ.length}</span></h3><p class="modal-note">${e('For these homes the Excel and the contract in Pandt have a different rent. The invoice uses the contract rent, so please check which amount is right. If the Excel is right, change the contract: Edit, then New rent from. Until then, a payment of the Excel amount is still linked to the invoice.')}</p>
+      <div class="rb-table">${table(['Home', 'Rent in Excel', 'Rent in contract', 'Difference'], differ)}</div>` : ''}`);
     document.getElementById('modal').classList.add('rb-wide');
   }
 
