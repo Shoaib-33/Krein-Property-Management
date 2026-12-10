@@ -72,7 +72,7 @@
     const n = ui.saved.length;
     return `<section class="panel rb-panel"><div class="panel-header"><div><h2>Starting point from the rent workbook</h2>
       <p>Upload the rent workbook (.xlsx). Per home Krein keeps the rent expected and the last month paid; bank statements carry on from there. Nothing is sent to tenants.</p></div>
-      ${n ? `<button type="button" class="button small" data-rb="list">${e(`${n} homes have a starting point`)}</button>` : ''}</div>
+      ${n ? `<div class="actions"><button type="button" class="button small primary" data-rb="arrears">${e('Missing and short months')}</button><button type="button" class="button small" data-rb="list">${e(`${n} homes have a starting point`)}</button></div>` : ''}</div>
       <form id="rb-upload" class="panel-body bank-upload"><input type="file" name="file" accept=".xlsx" required aria-label="Rent workbook">
         <button type="submit" class="button primary">Read workbook</button><p class="form-error" role="alert"></p></form></section>`;
   }
@@ -177,6 +177,7 @@
       document.getElementById('modal').classList.add('rb-wide');
       return;
     }
+    if (el.dataset.rb === 'arrears') { el.disabled = true; try { await showArrears(); } finally { el.disabled = false; } return; }
     if (el.dataset.rb === 'save' && ui.preview) {
       const chosen = ui.preview.items.filter(i => i.property_id && !i.off);
       const err = document.querySelector('.rb-preview .form-error');
@@ -186,9 +187,59 @@
       el.disabled = true;
       try {
         const r = await api('/api/rent-baseline', {method: 'POST', body: {company_id: state.company, items: chosen.map(i => ({property_id: i.property_id, title: i.title,
-          expected_cents: i.expected_cents, last_period: i.last_period, last_paid_on: i.last_paid_on, last_paid_cents: i.last_paid_cents, iban: i.iban || ''}))}});
+          expected_cents: i.expected_cents, last_period: i.last_period, last_paid_on: i.last_paid_on, last_paid_cents: i.last_paid_cents, iban: i.iban || '', months: i.months || []}))}});
         closeModal(); ui.preview = null; toast(`Starting point saved for ${r.saved} homes.`); await loadSaved();
       } catch (e2) { err.textContent = e2.message; el.disabled = false; }
     }
   });
+
+  // ---------- the history from the workbook: missing and short months ----------
+  const STATE = {paid: ['Paid', 'green'], missing: ['Missing', 'red'], short: ['Too little', 'amber'], more: ['Paid more', 'blue'], extra: ['Paid, no rent due', 'blue'], none: ['—', 'gray']};
+  const months = list => list.map(MONTH).join(', ');
+  const homeLink = (id, name) => `<button type="button" class="pg-link" data-action="property-detail" data-id="${id}">${e(name)}</button>`;
+
+  async function showArrears() {
+    const d = await api(`/api/rent-baseline/arrears?company_id=${state.company}`);
+    const rows = d.homes.map(h => [homeLink(h.property_id, h.property_name) + `<small>${e(h.tenant || '')}</small>`,
+      h.missing.length ? `<strong class="late-text">${h.missing.length}</strong><small class="rh-months">${e(months(h.missing))}</small>` : '0',
+      h.short.length ? `<strong>${h.short.length}</strong><small class="rh-months">${e(months(h.short))}</small>` : '0',
+      `<strong class="${h.owed_cents > 0 ? 'late-text' : ''}">${eur(h.owed_cents)}</strong>`]);
+    const differ = d.rent_differs.map(x => [homeLink(x.property_id, x.property_name) + `<small>${e(x.tenant || '')}</small>`, eur(x.workbook_cents), eur(x.contract_cents), `<strong>${eur(x.workbook_cents - x.contract_cents)}</strong>`]);
+    modal('Missing and short months', `<p class="modal-note">${e(`From the rent workbook, up to ${d.until ? MONTH(d.until) : '—'}. Still owed is all rent due minus all paid, so a month paid late counts as paid. Nothing is sent to tenants.`)}</p>
+      <div class="rh-sum"><span><strong>${d.homes.length}</strong> ${e('homes')}</span><span><strong class="late-text">${eur(d.owed_cents)}</strong> ${e('still owed')}</span></div>
+      <div class="rb-table np-scroll">${table(['Home', 'Months missing', 'Months too little', 'Still owed'], rows, 'No missing or short months in the rent workbook.')}</div>
+      ${differ.length ? `<h3 class="np-h">${e('Rent in the workbook differs from the contract')} <span>${differ.length}</span></h3><p class="modal-note">${e('A payment of the workbook rent is still recognised. Check the contract rent of these homes.')}</p>
+      <div class="rb-table">${table(['Home', 'Workbook', 'Contract', 'Difference'], differ)}</div>` : ''}`);
+    document.getElementById('modal').classList.add('rb-wide');
+  }
+
+  // on the Finance tab of a home (static/property_file.js)
+  const hist = {id: null, data: null, busy: false, only: false};
+  async function loadHistory(id) {
+    hist.id = id; hist.busy = true; hist.data = null;
+    try { hist.data = await api(`/api/rent-baseline/history?company_id=${state.company}&property_id=${id}`); } catch (err) { hist.data = {error: err.message}; }
+    hist.busy = false;
+    if (state.page === 'properties' && state.propertyView === id) render();
+  }
+  window.kreinRentHistory = {
+    panel(id) {
+      if (!ROLES.includes(company().role)) return '';
+      if (hist.id !== id) { if (!hist.busy) setTimeout(() => loadHistory(id)); return ''; }
+      const d = hist.data;
+      if (!d || d.error || !d.months.length) return '';
+      const list = hist.only ? d.months.filter(m => m.state === 'missing' || m.state === 'short') : d.months;
+      const rows = list.map(m => [`<strong>${e(MONTH(m.period))}</strong>`, eur(m.due_cents), `${eur(m.paid_cents)}${m.paid_on ? `<small>${e(dateLabel(m.paid_on))}</small>` : ''}`,
+        m.due_cents != null && m.paid_cents !== m.due_cents ? `<strong class="${m.paid_cents < m.due_cents ? 'late-text' : ''}">${eur(m.paid_cents - m.due_cents)}</strong>` : '—', badge(...STATE[m.state])]);
+      return panel('Rent history from the rent workbook', `Month by month up to ${MONTH(d.until)}: rent due and paid. A payment made late shows as missing in its month and as more in the month it came.`,
+        `<div class="panel-body rh-sum"><span><strong class="${d.missing ? 'late-text' : ''}">${d.missing}</strong> ${e('months missing')}</span><span><strong>${d.short}</strong> ${e('months too little')}</span>
+          <span><strong class="${d.owed_cents > 0 ? 'late-text' : ''}">${eur(d.owed_cents)}</strong> ${e(d.owed_cents >= 0 ? 'still owed' : 'paid more in total')}</span>
+          <label class="rh-only"><input type="checkbox" data-rh-only ${hist.only ? 'checked' : ''}> ${e('Only missing and too little')}</label></div>
+         <div class="np-scroll">${table(['Month', 'Rent due', 'Paid', 'Difference', ''], rows, 'No missing or short months.')}</div>`);
+    }
+  };
+  document.addEventListener('change', ev => {
+    const c = ev.target.closest && ev.target.closest('[data-rh-only]');
+    if (c) { hist.only = c.checked; render(); }
+  });
+  if (typeof refresh === 'function') { const r0 = refresh; refresh = async (...a) => { hist.id = null; return r0(...a); }; }
 })();

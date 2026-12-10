@@ -791,3 +791,8 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .np-pg{min-width:30px;height:30px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12px;color:var(--ink);padding:0 8px}
 .np-pg:hover:not(:disabled){border-color:#bdcdc3;background:#f0f5f1}.np-pg.on,.np-pg.on:hover:not(:disabled){background:var(--green);border-color:var(--green);color:#fff;font-weight:650}.np-pg:disabled{opacity:.4;cursor:default}
 @media(max-width:700px){.bank-next-row{flex-wrap:wrap}.bank-next-row .button{margin-left:23px}}
+/* rent history from the workbook */
+.rh-sum{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center;font-size:13px;color:var(--muted);margin:0 0 14px}.rh-sum strong{font-size:18px;color:var(--ink);margin-right:4px}.rh-sum strong.late-text{color:var(--red,#bc534b)}
+.rh-only{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink)}
+.rh-months{white-space:normal;max-width:320px;line-height:1.5}
+.rb-table td:first-child{min-width:190px}

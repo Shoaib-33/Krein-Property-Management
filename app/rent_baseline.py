@@ -134,6 +134,31 @@ def summary(months):
     return out
 
 
+def month_rows(months):
+    """The months of one block for the history, oldest first: [period, due, paid, paid_on]; months with neither left out."""
+    return [[f'{y}-{m:02d}', v['due'], v['paid'], v['paid_on']] for (y, m), v in sorted(months.items()) if v['due'] or v['paid']]
+
+
+def clean_months(rows):
+    """The months sent back with a save, checked: [(period, due, paid, paid_on)]."""
+    if not isinstance(rows, list) or len(rows) > 600:
+        raise HTTPException(422, 'The months of a home are not valid.')
+    out = {}
+    for r in rows:
+        try:
+            period, due, paid, on = str(r[0]), r[1], r[2], r[3]
+            due = None if due in (None, '') else int(due)
+            paid = int(paid or 0)
+            if on:
+                on = date.fromisoformat(str(on)[:10]).isoformat()
+        except (TypeError, ValueError, IndexError, KeyError):
+            raise HTTPException(422, 'The months of a home are not valid.')
+        if not re.fullmatch(r'20\d\d-(0[1-9]|1[0-2])', period) or any(v is not None and not -100_000_000 <= v <= 100_000_000 for v in (due, paid)):
+            raise HTTPException(422, 'The months of a home are not valid.')
+        out[period] = (period, due, paid, on or None)
+    return list(out.values())
+
+
 # ---------- matching a block to a home ----------
 
 def address_key(text):
@@ -236,7 +261,7 @@ async def preview(company_id: int = Form(...), file: UploadFile = File(...), use
                 continue   # a heading block, not a home
             found = candidates(key, homes)
             auto = found[0][1] if found and found[0][0] >= 0.95 and (len(found) == 1 or found[1][0] < found[0][0]) else None
-            item = {'n': n, 'title': title[:200], **summary(months), 'property_id': auto, 'sure': bool(auto),
+            item = {'n': n, 'title': title[:200], **summary(months), 'property_id': auto, 'sure': bool(auto), 'months': month_rows(months),
                     'options': [pid for _, pid in found[:5]]}
             if auto:
                 taken.setdefault(auto, []).append(n)
@@ -308,6 +333,11 @@ def save(data: dict, user=Depends(current_user)):
             row = {'company_id': company_id, 'property_id': pid, 'contract_id': cid, 'source_title': str(it.get('title') or '')[:200],
                    'expected_cents': expected, 'iban': iban or None, 'last_period': period, 'last_paid_on': on, 'last_paid_cents': paid,
                    'created_by': user['id'], 'created_at': now()}
+            if 'months' in it:   # the history of the home: replaced as a whole by a new import
+                months = clean_months(it.get('months'))
+                conn.execute('DELETE FROM rent_workbook_months WHERE company_id=? AND property_id=?', (company_id, pid))
+                for period, due, paid, on in months:
+                    conn.execute('INSERT INTO rent_workbook_months(company_id,property_id,period,due_cents,paid_cents,paid_on) VALUES(?,?,?,?,?,?)', (company_id, pid, period, due, paid, on))
             conn.execute('DELETE FROM rent_baselines WHERE company_id=? AND property_id=?', (company_id, pid))
             conn.execute(f'INSERT INTO rent_baselines({",".join(row)}) VALUES({",".join("?" for _ in row)})', tuple(row.values()))
             done += 1
@@ -321,3 +351,65 @@ def list_baselines(company_id: int, user=Depends(current_user)):
         authorize(conn, user, company_id, ROLES)
         rows = [dict(r) for r in conn.execute('SELECT b.*,p.name property_name FROM rent_baselines b JOIN properties p ON p.id=b.property_id WHERE b.company_id=? ORDER BY p.name', (company_id,))]
     return {'items': rows}
+
+
+# ---------- the history: missing and short months, from the workbook ----------
+def cutoff(conn, company_id):
+    """The last month the workbook covers: the newest month with a payment. Later months are not counted as missing."""
+    row = conn.execute('SELECT MAX(period) FROM rent_workbook_months WHERE company_id=? AND paid_cents>0', (company_id,)).fetchone()
+    return row[0] if row and row[0] else None
+
+
+def month_state(due, paid):
+    if not due:
+        return 'extra' if paid else 'none'
+    return 'missing' if paid <= 0 else 'short' if paid < due else 'more' if paid > due else 'paid'
+
+
+@router.get('/api/rent-baseline/history')
+def history(company_id: int, property_id: int, user=Depends(current_user)):
+    """One home, month by month: rent due, paid, and what was missing or short (up to the last month of the workbook)."""
+    with connect() as conn:
+        authorize(conn, user, company_id, ROLES)
+        last = cutoff(conn, company_id)
+        rows = [dict(r) for r in conn.execute('SELECT period,due_cents,paid_cents,paid_on FROM rent_workbook_months WHERE company_id=? AND property_id=? AND period<=? ORDER BY period DESC',
+                                              (company_id, property_id, last or '0000'))]
+    for r in rows:
+        r['state'] = month_state(r['due_cents'], r['paid_cents'])
+    due = sum(r['due_cents'] or 0 for r in rows)
+    paid = sum(r['paid_cents'] for r in rows)
+    return {'months': rows, 'until': last, 'due_cents': due, 'paid_cents': paid, 'owed_cents': due - paid,
+            'missing': sum(1 for r in rows if r['state'] == 'missing'), 'short': sum(1 for r in rows if r['state'] == 'short')}
+
+
+@router.get('/api/rent-baseline/arrears')
+def arrears(company_id: int, user=Depends(current_user)):
+    """All homes from the workbook with missing or short months or money still owed, most owed first; and the homes whose
+    workbook rent is not the rent in the running contract."""
+    with connect() as conn:
+        authorize(conn, user, company_id, ROLES)
+        last = cutoff(conn, company_id)
+        homes = {}
+        for r in conn.execute('SELECT m.property_id,p.name,m.period,m.due_cents,m.paid_cents FROM rent_workbook_months m JOIN properties p ON p.id=m.property_id WHERE m.company_id=? AND m.period<=?',
+                              (company_id, last or '0000')):
+            h = homes.setdefault(r['property_id'], {'property_id': r['property_id'], 'property_name': r['name'], 'due_cents': 0, 'paid_cents': 0, 'missing': [], 'short': []})
+            h['due_cents'] += r['due_cents'] or 0
+            h['paid_cents'] += r['paid_cents']
+            state = month_state(r['due_cents'], r['paid_cents'])
+            if state in ('missing', 'short'):
+                h[state].append(r['period'])
+        out = []
+        for h in homes.values():
+            h['owed_cents'] = h['due_cents'] - h['paid_cents']
+            if h['missing'] or h['short'] or h['owed_cents'] > 0:
+                _, tenant, _ = contract_rent(conn, h['property_id'])
+                h.update(tenant=tenant, missing=sorted(h['missing']), short=sorted(h['short']))
+                out.append(h)
+        out.sort(key=lambda h: (-h['owed_cents'], h['property_name']))
+        differ = []
+        for b in conn.execute('SELECT b.property_id,p.name,b.expected_cents FROM rent_baselines b JOIN properties p ON p.id=b.property_id WHERE b.company_id=? AND b.expected_cents IS NOT NULL ORDER BY p.name', (company_id,)):
+            cid, tenant, rent = contract_rent(conn, b['property_id'])
+            if rent is not None and rent != b['expected_cents']:
+                differ.append({'property_id': b['property_id'], 'property_name': b['name'], 'tenant': tenant, 'contract_id': cid, 'workbook_cents': b['expected_cents'], 'contract_cents': rent})
+    return {'until': last, 'homes': out, 'owed_cents': sum(max(0, h['owed_cents']) for h in out), 'rent_differs': differ}
+

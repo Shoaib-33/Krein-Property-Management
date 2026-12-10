@@ -192,5 +192,47 @@ class RentBaselineTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (inv['id'],)).fetchone()[0], 0)
 
 
+    def test_history_shows_missing_and_short_months(self):
+        raw = workbook([('Spaarndammerstraat 52 B — Amsterdam  |  appartement', {(2026, 9): 500, (2026, 10): 1150, (2026, 11): 1150})])
+        west = self.client.post('/api/rent-baseline/preview', data={'company_id': '1'}, files={'file': ('h.xlsx', raw, 'application/octet-stream')}).json()['items'][0]
+        self.assertEqual(len(west['months']), 24)
+        row = {k: west[k] for k in ('property_id', 'title', 'expected_cents', 'last_period', 'last_paid_on', 'last_paid_cents', 'months')}
+        self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [{**row, 'months': [['2026-13', 1, 1, None]]}]}).status_code, 422)
+        self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [row]}).json(), {'saved': 1})
+        h = self.client.get('/api/rent-baseline/history?company_id=1&property_id=5').json()
+        self.assertEqual(h['until'], '2026-11')   # December is after the workbook: not missing
+        self.assertEqual(len(h['months']), 23)
+        self.assertEqual((h['missing'], h['short']), (20, 1))
+        self.assertEqual(h['owed_cents'], 23 * 115000 - 280000)
+        self.assertEqual({m['period']: m['state'] for m in h['months']}['2026-09'], 'short')
+        a = self.client.get('/api/rent-baseline/arrears?company_id=1').json()
+        home = next(x for x in a['homes'] if x['property_id'] == 5)
+        self.assertEqual((len(home['missing']), home['short'], home['owed_cents']), (20, ['2026-09'], h['owed_cents']))
+        self.assertTrue(home['tenant'])
+        self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [row]}).json(), {'saved': 1})   # again: replaced
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM rent_workbook_months WHERE property_id=5').fetchone()[0], 24)
+
+    def test_payment_of_the_workbook_rent_is_a_sure_match(self):
+        from app.banking import match
+        with db.transaction() as conn:
+            issue_month(conn, 1, '2026-01', 1)
+            conn.execute("UPDATE invoices SET released_at=COALESCE(released_at,'2026-01-01T00:00:00+00:00') WHERE period='2026-01'")
+            conn.execute('DELETE FROM tenant_bank_accounts')
+            inv = dict(conn.execute("SELECT i.*,c.tenant_id,c.property_id FROM invoices i JOIN contracts c ON c.id=i.contract_id WHERE i.period='2026-01' "
+                                    "AND (SELECT COALESCE(SUM(amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)=i.total_cents ORDER BY i.id LIMIT 1").fetchone())
+            conn.execute("INSERT INTO tenant_bank_accounts(company_id,tenant_id,iban,holder,source,created_at) VALUES(1,?,'NL91ABNA0417164300','x','staff','2026-01-01')", (inv['tenant_id'],))
+            conn.execute("INSERT INTO rent_baselines(company_id,property_id,expected_cents,created_at) VALUES(1,?,?,'2026-01-01')", (inv['property_id'], inv['total_cents'] + 10000))
+        with db.connect() as conn:
+            line = {'booked_on': '2026-01-03', 'amount_cents': inv['total_cents'] + 10000, 'name': 'x', 'iban': 'NL91ABNA0417164300', 'description': ''}
+            st, tid, alloc, why = match(conn, 1, line)
+            self.assertEqual((st, tid, alloc[0][0]['id']), ('booked', inv['tenant_id'], inv['id']))
+            self.assertIn('rent workbook', why)
+            st, *_ = match(conn, 1, {**line, 'amount_cents': inv['total_cents'] + 5000})
+            self.assertEqual(st, 'suggested')   # neither the invoice nor the workbook amount: still checked by hand
+        a = self.client.get('/api/rent-baseline/arrears?company_id=1').json()
+        self.assertTrue(any(x['property_id'] == inv['property_id'] and x['workbook_cents'] - x['contract_cents'] == 10000 for x in a['rent_differs']))
+
+
 if __name__ == '__main__':
     unittest.main()

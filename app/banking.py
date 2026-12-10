@@ -302,6 +302,10 @@ def match(conn, company_id, line, reach=None):
                 return 'booked', owners[0], [(own, amount)], 'Known bank account of this co-tenant; the amount is their part of the rent.'
             if opens and sum(o['balance_cents'] for o in opens) == amount:
                 return 'booked', owners[0], [(o, o['balance_cents']) for o in opens], 'Known bank account; the amount pays all open invoices.'
+            expected = workbook_rent(conn, company_id, opens[0]['contract_id']) if opens else None
+            if expected == amount:   # the rent the landlord's workbook expects for this home: right, even if the contract rent in Krein differs
+                return 'booked', owners[0], [(opens[0], amount)], (f"Known bank account of this tenant and the amount is the rent in the rent workbook, for the next open month ({opens[0]['period']}). "
+                                                                   f"The invoice is {opens[0]['total_cents'] / 100:.2f}: check the contract rent.")
             if opens:
                 why = 'too much' if amount > opens[0]['balance_cents'] else 'too little'
                 return 'suggested', owners[0], [(opens[0], amount)], f"Known bank account of this tenant, but the amount is {why} for the next open month ({opens[0]['period']}): check it."
@@ -363,6 +367,12 @@ def match(conn, company_id, line, reach=None):
             o = next(iter(homes.values()))
             return 'suggested', o['tenant_id'], [(o, amount)], f"The description names the address of this home ({o['period']} is the next open month): check it."
     return 'unmatched', None, [], 'No invoice number, known bank account, payer name, amount or address that fits. Not paid yet, or paid from an unknown account.'
+
+
+def workbook_rent(conn, company_id, contract_id):
+    """The rent the landlord's rent workbook expects for the home of this contract (app/rent_baseline.py), or None."""
+    row = conn.execute('SELECT b.expected_cents FROM rent_baselines b JOIN contracts c ON c.property_id=b.property_id WHERE b.company_id=? AND c.id=?', (company_id, contract_id)).fetchone()
+    return row[0] if row else None
 
 
 def share_match(conn, invoice, line):

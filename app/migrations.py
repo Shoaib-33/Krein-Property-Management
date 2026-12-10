@@ -666,6 +666,16 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V74: the rent history per home and month from the landlord's rent workbook (due and paid), to see missing and short months
+V74 = '''
+CREATE TABLE rent_workbook_months (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id), property_id INTEGER NOT NULL REFERENCES properties(id),
+ period TEXT NOT NULL, due_cents INTEGER, paid_cents INTEGER NOT NULL DEFAULT 0, paid_on TEXT,
+ UNIQUE(company_id, property_id, period)
+)
+'''
+
 # V73: the tenant's bank account (IBAN) per home in the starting point; it is also saved to the tenant for the bank matching
 V73 = '''
 ALTER TABLE rent_baselines ADD COLUMN iban TEXT
@@ -1277,6 +1287,14 @@ ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
     73: '''
 ALTER TABLE rent_baselines ADD COLUMN iban TEXT;
 ''',
+    74: '''
+CREATE TABLE rent_workbook_months (
+ id BIGSERIAL PRIMARY KEY,
+ company_id BIGINT NOT NULL REFERENCES companies(id), property_id BIGINT NOT NULL REFERENCES properties(id),
+ period TEXT NOT NULL, due_cents BIGINT, paid_cents BIGINT NOT NULL DEFAULT 0, paid_on TEXT,
+ UNIQUE(company_id, property_id, period)
+);
+''',
     72: '''
 CREATE TABLE rent_baselines (
  id BIGSERIAL PRIMARY KEY,
@@ -1800,6 +1818,9 @@ def migrate(conn):
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=73').fetchone():
             conn.execute(V73.strip())
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (73, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=74').fetchone():
+            conn.execute(V74.strip())
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (74, now()))
         conn.commit()
     except Exception:
         conn.rollback()

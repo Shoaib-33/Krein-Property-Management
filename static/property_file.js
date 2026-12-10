@@ -266,7 +266,8 @@ window.kreinCases = (() => {
       + panel('Invoices of this home', 'The rent invoices of every contract of this home.', table(['Invoice', 'Month', 'Tenant', 'Amount', 'Still open', ''], invs.slice(0, 24).map(i => [
         `<strong>${e(i.number)}</strong>`, e(new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric'}).format(new Date(i.period + '-01T12:00:00'))), e((f.contracts.find(c => c.id === i.contract_id) || {}).tenant_name || ''), `<span class="amount">${eur(i.total_cents)}</span>`,
         balance(i) > 0 ? `<strong class="late-text">${eur(balance(i))}</strong>` : badge('Paid', 'green'), `<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">Open</button>`]), 'No invoices yet.'))
-      + (window.kreinWork ? window.kreinWork.finance(f, role, received) : '');
+      + (window.kreinWork ? window.kreinWork.finance(f, role, received) : '')
+      + (window.kreinRentHistory ? window.kreinRentHistory.panel(p.id) : '');   // missing and short months from the rent workbook (static/rent_baseline.js)
 
     const body = {
       overview,
