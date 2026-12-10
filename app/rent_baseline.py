@@ -17,6 +17,7 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
+from .banking import add_bank_account, normalize_iban, valid_iban
 from .db import audit, connect, now, transaction
 from .security import authorize, current_user
 
@@ -206,7 +207,7 @@ def homes_of(conn, company_id):
 
 def contract_rent(conn, property_id):
     """The running contract of a home and its rent now (basic + service)."""
-    c = conn.execute("SELECT c.id,t.name tenant FROM contracts c JOIN tenants t ON t.id=c.tenant_id WHERE c.property_id=? AND c.status IN ('active','notice given') ORDER BY c.start_date DESC LIMIT 1",
+    c = conn.execute("SELECT c.id,c.tenant_id,t.name tenant FROM contracts c JOIN tenants t ON t.id=c.tenant_id WHERE c.property_id=? AND c.status IN ('active','notice given') ORDER BY c.start_date DESC LIMIT 1",
                      (property_id,)).fetchone()
     if not c:
         return None, None, None
@@ -248,7 +249,11 @@ async def preview(company_id: int = Form(...), file: UploadFile = File(...), use
         for item in out:
             if item['property_id']:
                 cid, tenant, rent = contract_rent(conn, item['property_id'])
-                item.update(contract_id=cid, tenant=tenant, contract_rent_cents=rent, saved=bool(saved.get(item['property_id'])))
+                known = saved.get(item['property_id']) or {}
+                if not known.get('iban') and cid:   # the bank account already known for this tenant
+                    row = conn.execute('SELECT a.iban FROM tenant_bank_accounts a JOIN contracts c ON c.tenant_id=a.tenant_id WHERE c.id=? ORDER BY a.id LIMIT 1', (cid,)).fetchone()
+                    known = {**known, 'iban': row[0] if row else None}
+                item.update(contract_id=cid, tenant=tenant, contract_rent_cents=rent, saved=bool(saved.get(item['property_id'])), iban=known.get('iban') or '')
     matched = {i['property_id'] for i in out if i['property_id']}
     return {'items': out, 'homes': [{'id': h['id'], 'name': h['name']} for h in homes],
             'not_in_workbook': [{'id': h['id'], 'name': h['name']} for h in homes if h['id'] not in matched],
@@ -293,8 +298,15 @@ def save(data: dict, user=Depends(current_user)):
                 if v is not None and not 0 <= v <= 100_000_000:
                     raise HTTPException(422, 'An amount is not valid.')
             cid, _, _ = contract_rent(conn, pid)
+            iban = normalize_iban(it.get('iban'))
+            if iban and not valid_iban(iban):
+                name = conn.execute('SELECT name FROM properties WHERE id=?', (pid,)).fetchone()[0]
+                raise HTTPException(422, f'The IBAN for {name} is not valid. Check it, or leave it empty.')
+            if iban and cid:   # the bank matching recognises this tenant's payments from now on
+                tenant = conn.execute('SELECT c.tenant_id,t.name FROM contracts c JOIN tenants t ON t.id=c.tenant_id WHERE c.id=?', (cid,)).fetchone()
+                add_bank_account(conn, company_id, tenant[0], iban, tenant[1], 'staff', user['id'])
             row = {'company_id': company_id, 'property_id': pid, 'contract_id': cid, 'source_title': str(it.get('title') or '')[:200],
-                   'expected_cents': expected, 'last_period': period, 'last_paid_on': on, 'last_paid_cents': paid,
+                   'expected_cents': expected, 'iban': iban or None, 'last_period': period, 'last_paid_on': on, 'last_paid_cents': paid,
                    'created_by': user['id'], 'created_at': now()}
             conn.execute('DELETE FROM rent_baselines WHERE company_id=? AND property_id=?', (company_id, pid))
             conn.execute(f'INSERT INTO rent_baselines({",".join(row)}) VALUES({",".join("?" for _ in row)})', tuple(row.values()))

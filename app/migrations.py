@@ -666,6 +666,11 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V73: the tenant's bank account (IBAN) per home in the starting point; it is also saved to the tenant for the bank matching
+V73 = '''
+ALTER TABLE rent_baselines ADD COLUMN iban TEXT
+'''
+
 # V72: the starting point of the rent administration per home, from the landlord's rent workbook (app/rent_baseline.py):
 # the rent expected and the last month paid
 V72 = '''
@@ -1269,6 +1274,9 @@ ALTER TABLE contracts ADD COLUMN increase_from TEXT;
     71: '''
 ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
 ''',
+    73: '''
+ALTER TABLE rent_baselines ADD COLUMN iban TEXT;
+''',
     72: '''
 CREATE TABLE rent_baselines (
  id BIGSERIAL PRIMARY KEY,
@@ -1789,6 +1797,9 @@ def migrate(conn):
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=72').fetchone():
             conn.execute(V72.strip())
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (72, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=73').fetchone():
+            conn.execute(V73.strip())
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (73, now()))
         conn.commit()
     except Exception:
         conn.rollback()

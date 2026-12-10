@@ -123,5 +123,45 @@ class RentBaselineTests(unittest.TestCase):
         self.assertTrue(all(i['quiet'] and i['email_note'] == 'Marked as sent without telling the tenant' for i in listed if i['balance_cents'] > 0))
 
 
+    def test_iban_from_the_starting_point_is_saved_to_the_tenant(self):
+        raw = workbook([('Spaarndammerstraat 52 B — Amsterdam  |  appartement', {(2026, 11): 1150})])
+        west = self.client.post('/api/rent-baseline/preview', data={'company_id': '1'}, files={'file': ('h.xlsx', raw, 'application/octet-stream')}).json()['items'][0]
+        row = {k: west[k] for k in ('property_id', 'title', 'expected_cents', 'last_period', 'last_paid_on', 'last_paid_cents')}
+        self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [{**row, 'iban': 'NL00 BANK 1234'}]}).status_code, 422)
+        self.assertEqual(self.client.post('/api/rent-baseline', json={'company_id': 1, 'items': [{**row, 'iban': 'nl91 abna 0417 1643 00', 'last_paid_cents': 100000}]}).json(), {'saved': 1})
+        with db.connect() as conn:
+            tid = conn.execute("SELECT tenant_id FROM contracts WHERE property_id=5 AND status IN ('active','notice given')").fetchone()[0]
+            self.assertTrue(conn.execute("SELECT 1 FROM tenant_bank_accounts WHERE tenant_id=? AND iban='NL91ABNA0417164300'", (tid,)).fetchone())
+        saved = self.client.get('/api/rent-baseline?company_id=1').json()['items'][0]
+        self.assertEqual((saved['iban'], saved['last_paid_cents']), ('NL91ABNA0417164300', 100000))   # the corrected amount
+        again = self.client.post('/api/rent-baseline/preview', data={'company_id': '1'}, files={'file': ('h.xlsx', raw, 'application/octet-stream')}).json()['items'][0]
+        self.assertEqual(again['iban'], 'NL91ABNA0417164300')   # shown again on a second import
+
+    def test_matching_order_and_not_paid_list(self):
+        from app.banking import match
+        from datetime import date, timedelta
+        with db.transaction() as conn:
+            issue_month(conn, 1, '2026-01', 1)
+            conn.execute("UPDATE invoices SET released_at=COALESCE(released_at,'2026-01-01T00:00:00+00:00') WHERE period='2026-01'")
+            inv = {r['contract_id']: dict(r) for r in conn.execute("SELECT i.*,c.property_id,t.name FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN tenants t ON t.id=c.tenant_id WHERE i.period='2026-01'")}
+            conn.execute('DELETE FROM tenant_bank_accounts')
+            opens = {r[0]: r[1] for r in conn.execute("SELECT i.contract_id,(SELECT COALESCE(SUM(amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id) FROM invoices i WHERE i.period='2026-01'")}
+        one = next(c for c, v in inv.items() if opens[c] > 0 and sum(1 for x in opens.values() if x == opens[c]) == 1)
+        name = inv[one]['name']
+        line = lambda **k: {'booked_on': '2026-01-05', 'amount_cents': 1, 'name': '', 'iban': '', 'description': '', **k}
+        with db.connect() as conn:
+            st, tid, alloc, why = match(conn, 1, line(name=name.upper(), amount_cents=123))          # the name alone
+            self.assertEqual((st, alloc[0][0]['contract_id']), ('suggested', one)); self.assertIn('name', why)
+            st, tid, alloc, why = match(conn, 1, line(name='Somebody Else', amount_cents=opens[one]))   # the amount alone
+            self.assertEqual((st, alloc[0][0]['contract_id']), ('suggested', one)); self.assertIn('amount', why)
+            addr = conn.execute('SELECT address FROM properties WHERE id=?', (inv[one]['property_id'],)).fetchone()[0]
+            st, tid, alloc, why = match(conn, 1, line(name='X', amount_cents=777, description=f'huur januari {addr}'))   # the address in the description
+            self.assertEqual((st, alloc[0][0]['contract_id']), ('suggested', one)); self.assertIn('address', why)
+            self.assertEqual(match(conn, 1, line(name='Nobody', amount_cents=999))[0], 'unmatched')
+        r = self.client.get('/api/bank/not-paid?company_id=1&period=2026-01').json()
+        self.assertEqual(r['period'], '2026-01')
+        self.assertIn(one, [x['contract_id'] for x in r['unpaid'] + r['partly']])
+        self.assertTrue(all(x['balance_cents'] > 0 for x in r['unpaid'] + r['partly']))
+
 if __name__ == '__main__':
     unittest.main()

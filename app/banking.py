@@ -293,9 +293,9 @@ def match(conn, company_id, line, reach=None):
         owners = [t for t in owners if any(reach.ok(c[0]) for c in conn.execute('SELECT contract_id FROM contract_people WHERE tenant_id=?', (t,)))]
         if len(owners) == 1:
             opens = open_invoices(conn, company_id, {owners[0]}, reach)
-            exact = next((o for o in opens if o['balance_cents'] == amount), None)
+            exact = next((o for o in opens if o['balance_cents'] == amount), None)   # oldest first: the next open month
             if exact:
-                return 'booked', owners[0], [(exact, amount)], 'Known bank account of this tenant and the amount matches an open invoice.'
+                return 'booked', owners[0], [(exact, amount)], f"Known bank account of this tenant and the amount matches the next open month ({exact['period']})."
             from .co_tenants import open_share
             own = next((o for o in opens if open_share(conn, o, owners[0]) == amount), None)
             if own:
@@ -303,7 +303,8 @@ def match(conn, company_id, line, reach=None):
             if opens and sum(o['balance_cents'] for o in opens) == amount:
                 return 'booked', owners[0], [(o, o['balance_cents']) for o in opens], 'Known bank account; the amount pays all open invoices.'
             if opens:
-                return 'suggested', owners[0], [(opens[0], amount)], 'Known bank account of this tenant, but the amount is different from what is open.'
+                why = 'too much' if amount > opens[0]['balance_cents'] else 'too little'
+                return 'suggested', owners[0], [(opens[0], amount)], f"Known bank account of this tenant, but the amount is {why} for the next open month ({opens[0]['period']}): check it."
             return 'suggested', owners[0], [], 'Known bank account of this tenant, but nothing is open. It may be paid in advance or twice.'
         if len(owners) > 1:
             return 'suggested', None, [], 'This bank account is linked to more than one tenant. Choose the invoice.'
@@ -330,7 +331,38 @@ def match(conn, company_id, line, reach=None):
     tenants = {tid for _, tid in candidates}
     if len(tenants) == 1:
         return 'suggested', candidates[0][1], [(candidates[0][0], amount)], 'The payer name and the amount fit this tenant.'
-    return 'unmatched', None, [], 'No invoice number, known bank account, payment notice or matching name and amount.'
+    opens = open_invoices(conn, company_id, None, reach)
+    # 5. the name alone (another amount): the oldest open month of that one tenant, to check
+    if payer:
+        named = {}
+        for o in opens:
+            for tid, name in conn.execute(f'SELECT id,name FROM tenants WHERE id IN ({",".join(str(int(x)) for x in o["people"])})'):
+                own = words(name)
+                if own and len(payer & own) >= min(2, len(own)):
+                    named.setdefault(tid, o)
+        if len(named) == 1:
+            tid, o = next(iter(named.items()))
+            return 'suggested', tid, [(o, amount)], f"The payer name fits this tenant, but the amount is different from the next open month ({o['period']}): check it."
+    # 6. the amount alone: exactly one open invoice of this amount
+    same = [o for o in opens if o['balance_cents'] == amount]
+    if len({o['contract_id'] for o in same}) == 1:
+        return 'suggested', same[0]['tenant_id'], [(same[0], amount)], 'Only the amount fits: one open invoice has exactly this amount. Check the payer.'
+    # 7. the description: the street and house number of a home with open rent
+    text = ' ' + re.sub(r'[^a-z0-9]+', ' ', (line['description'] or '').lower()) + ' '
+    if text.strip():
+        homes = {}
+        for o in opens:
+            row = conn.execute('SELECT p.address FROM contracts c JOIN properties p ON p.id=c.property_id WHERE c.id=?', (o['contract_id'],)).fetchone()
+            m = re.match(r"\s*(.*?[A-Za-zÀ-ÿ])\s*(\d+)", (row[0] if row else '') or '')
+            if not m:
+                continue
+            street = re.sub(r'[^a-z]', '', m.group(1).lower().split()[-1])
+            if len(street) >= 4 and re.search(rf' {re.escape(street[:6])}[a-z]* ?{m.group(2)}(?!\d)', text):
+                homes.setdefault(o['contract_id'], o)
+        if len(homes) == 1:
+            o = next(iter(homes.values()))
+            return 'suggested', o['tenant_id'], [(o, amount)], f"The description names the address of this home ({o['period']} is the next open month): check it."
+    return 'unmatched', None, [], 'No invoice number, known bank account, payer name, amount or address that fits. Not paid yet, or paid from an unknown account.'
 
 
 def share_match(conn, invoice, line):
@@ -807,3 +839,28 @@ def tenant_remove_account(account_id: int, user=Depends(current_user)):
         conn.execute(f'DELETE FROM tenant_bank_accounts WHERE iban=? AND tenant_id IN ({marks})', (acc['iban'], *mine))   # the same account in every company he rents from
         audit(conn, user['id'], acc['company_id'], 'removed', 'tenant_bank_account', acc['tenant_id'], {'iban_end': acc['iban'][-4:], 'by': 'tenant'})
     return {'ok': True}
+
+
+@router.get('/api/bank/not-paid')
+def not_paid(company_id: int, period: str = '', user=Depends(current_user)):
+    """The rent of one month (default: this month) that is past the grace days and has not been paid, or only partly:
+    which homes to follow up. Paid too much is listed too."""
+    from .clock import late_cutoff, local_today
+    period = period if re.fullmatch(r'20\d\d-(0[1-9]|1[0-2])', period or '') else local_today().isoformat()[:7]
+    with connect() as conn:
+        reach = bank_reach(conn, user, company_id)
+        rows = conn.execute('''SELECT i.id,i.number,i.period,i.due_date,i.total_cents,i.contract_id,i.quiet,t.name tenant_name,p.name property_name,c.property_id,c.tenant_id,
+                (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id) balance_cents
+                FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id
+                WHERE i.company_id=? AND i.period=? AND i.released_at IS NOT NULL ORDER BY p.name''', (company_id, period)).fetchall()
+        cutoff = late_cutoff()
+        out = {'unpaid': [], 'partly': [], 'too_much': []}
+        for r in rows:
+            r = dict(r)
+            if not reach.ok(r['contract_id']):
+                continue
+            if r['balance_cents'] < 0:
+                out['too_much'].append(r)
+            elif r['balance_cents'] > 0 and r['due_date'] < cutoff:
+                out['unpaid' if r['balance_cents'] >= r['total_cents'] else 'partly'].append(r)
+    return {'period': period, 'late_from': cutoff, **out, 'invoices': len(rows)}

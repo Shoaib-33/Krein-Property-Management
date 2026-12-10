@@ -9,12 +9,43 @@
   const eur = c => c == null ? '—' : money(c);
   const MONTH = p => p ? new Intl.DateTimeFormat('en-GB', {month: 'short', year: 'numeric'}).format(new Date(+p.slice(0, 4), +p.slice(5, 7) - 1, 15)) : '—';
   const place = t => String(t || '').split('|')[0].replace(/\s+/g, ' ').trim();
+  const euro = c => c == null ? '' : (c / 100).toFixed(2);
+  const cents = v => { const x = String(v || '').trim().replace(',', '.'); return x === '' || isNaN(+x) ? null : Math.round(+x * 100); };
 
   async function loadSaved() {
     ui.company = state.company;
     try { ui.saved = (await api(`/api/rent-baseline?company_id=${state.company}`)).items; } catch (err) { ui.saved = []; }
     if (state.page === 'bank') render();
   }
+
+  // ---------- not paid: the rent of a month past the grace days without (enough) payment ----------
+  const np = {data: null, company: null, period: '', busy: false};
+  async function loadNotPaid() {
+    np.company = state.company; np.busy = true;
+    try { np.data = await api(`/api/bank/not-paid?company_id=${state.company}${np.period ? '&period=' + np.period : ''}`); } catch (err) { np.data = {error: err.message}; }
+    np.busy = false;
+    if (state.page === 'bank') render();
+  }
+  function notPaidHtml() {
+    if (np.company !== state.company) { np.data = null; if (!np.busy) setTimeout(loadNotPaid); return ''; }
+    const d = np.data;
+    if (!d) return '';
+    if (d.error) return '';
+    const n = d.unpaid.length + d.partly.length;
+    const line = (x, open) => [`<button type="button" class="pg-link" data-action="property-detail" data-id="${x.property_id}">${e(x.property_name)}</button><small>${e(x.tenant_name)}</small>`,
+      `${e(x.number)}<small>${e(dateLabel(x.due_date))}</small>`, money(x.total_cents), `<strong class="${open > 0 ? 'late-text' : ''}">${money(Math.abs(open))}</strong>`];
+    const body = (list, label) => list.length ? `<h3 class="np-h">${e(label)} <span>${list.length}</span></h3>` + table(['Home', 'Invoice', 'Rent', label === 'Paid too much' ? 'Too much' : 'Open'], list.map(x => line(x, x.balance_cents))) : '';
+    return `<section class="panel np-panel"><div class="panel-header"><div><h2>Not paid yet</h2>
+      <p>${e(`Rent past the grace days without (enough) payment, after the bank statements you imported. ${n} home(s) to follow up.`)}</p></div>
+      <label class="pg-f">Month <input type="month" data-np-period value="${e(d.period)}"></label></div>
+      ${d.invoices ? '' : `<div class="panel-body"><p class="muted">${e('No invoices sent for this month yet.')}</p></div>`}
+      ${body(d.unpaid, 'Nothing paid')}${body(d.partly, 'Partly paid')}${body(d.too_much, 'Paid too much')}
+      ${d.invoices && !n && !d.too_much.length ? `<div class="panel-body"><p class="muted">${e('Everything of this month is paid, or still within the grace days.')}</p></div>` : ''}</section>`;
+  }
+  document.addEventListener('change', ev => {
+    const s = ev.target.closest && ev.target.closest('[data-np-period]');
+    if (s) { np.period = s.value; loadNotPaid(); }
+  });
 
   function panelHtml() {
     if (ui.company !== state.company || ui.saved == null) { if (ui.company !== state.company) { ui.saved = null; setTimeout(loadSaved); } return ''; }
@@ -29,12 +60,15 @@
   // the wide dialog is only for these two lists
   document.addEventListener('close', ev => { if (ev.target.id === 'modal') ev.target.classList.remove('rb-wide'); }, true);
 
+  // after a bank import or a booking the lists show the new state
+  if (typeof refresh === 'function') { const baseRefresh = refresh; refresh = async (...a) => { np.company = null; return baseRefresh(...a); }; }
+
   const base = renderPage;
   renderPage = () => {
     const html = base();
     if (state.page !== 'bank' || !state.company || !ROLES.includes(company().role)) return html;
     const at = html.indexOf('<section class="panel"><div class="panel-header"><div><h2>Import a bank statement');
-    const p = panelHtml();
+    const p = panelHtml() + notPaidHtml();
     return at < 0 ? html + p : html.slice(0, at) + p + html.slice(at);
   };
 
@@ -52,8 +86,12 @@
       <td><input type="checkbox" data-rb-on="${it.n}" ${it.property_id ? 'checked' : ''} aria-label="Save this row"></td>
       <td><strong>${e(place(it.title))}</strong><small>${badge(state_[0], state_[1])}${it.tenant ? ' ' + e(it.tenant) : ''}</small></td>
       <td>${choose}</td>
-      <td>${eur(it.expected_cents)}${it.contract_rent_cents != null ? `<small class="${differs ? 'late-text' : ''}">${differs ? 'Contract: ' : 'Contract '}${eur(it.contract_rent_cents)}</small>` : ''}</td>
-      <td>${it.last_period ? `<strong>${e(MONTH(it.last_period))}</strong><small>${e(dateLabel(it.last_paid_on) || '')} · ${eur(it.last_paid_cents)}</small>` : '<span class="muted">No payments</span>'}</td></tr>`;
+      <td><input type="number" step="0.01" min="0" class="rb-in rb-amt" data-rb-f="${it.n}" data-k="expected" value="${euro(it.expected_cents)}" aria-label="Rent expected (€)">
+        ${it.contract_rent_cents != null ? `<small class="${differs ? 'late-text' : ''}">${differs ? 'Contract: ' : 'Contract '}${eur(it.contract_rent_cents)}</small>` : ''}</td>
+      <td class="rb-paid"><input type="month" class="rb-in" data-rb-f="${it.n}" data-k="last_period" value="${e(it.last_period || '')}" aria-label="Last month paid">
+        <input type="date" class="rb-in" data-rb-f="${it.n}" data-k="last_paid_on" value="${e(it.last_paid_on || '')}" aria-label="Payment date">
+        <input type="number" step="0.01" min="0" class="rb-in rb-amt" data-rb-f="${it.n}" data-k="paid" value="${euro(it.last_paid_cents)}" aria-label="Amount paid (€)"></td>
+      <td><input type="text" class="rb-in rb-iban" data-rb-f="${it.n}" data-k="iban" value="${e(it.iban || '')}" placeholder="NL.. .... .... .." autocomplete="off" spellcheck="false" aria-label="Tenant's IBAN"></td></tr>`;
   }
 
   function showPreview() {
@@ -61,10 +99,10 @@
     const sure = items.filter(i => i.sure).length, check = items.filter(i => i.property_id && !i.sure).length, none = items.filter(i => !i.property_id).length;
     const shown = items.filter(i => ui.only === 'all' || (ui.only === 'check' ? !i.sure : i.sure));
     modal('Starting point from the rent workbook', `<div class="rb-preview">
-      <p class="modal-note"><span>${e(`${items.length} homes in the workbook: ${sure} matched, ${check} to check, ${none} not found in Pandt.`)}</span> <span>${e('Check the homes marked Check, pick a home for the ones not found (or leave them skipped), then save. Nothing is sent to tenants.')}</span></p>
+      <p class="modal-note"><span>${e(`${items.length} homes in the workbook: ${sure} matched, ${check} to check, ${none} not found in Pandt.`)}</span> <span>${e('Check the homes marked Check, pick a home for the ones not found (or leave them skipped), correct an amount or date where needed, and enter the IBAN the tenant pays from: payments from that account are then recognised. Nothing is sent to tenants.')}</span></p>
       <div class="filters rb-filter">${[['all', 'All'], ['check', 'To check'], ['sure', 'Matched']].map(([k, l]) => `<button type="button" class="filter-button ${ui.only === k ? 'active' : ''}" data-rb-only="${k}">${e(l)}</button>`).join('')}</div>
-      <div class="rb-table table-wrap"><table><thead><tr>${['', 'In the workbook', 'Home in Pandt', 'Rent', 'Last paid'].map(h => `<th>${e(h)}</th>`).join('')}</tr></thead>
-        <tbody>${shown.map(i => rowHtml(i, r.homes)).join('') || '<tr><td colspan="5" class="muted">Nothing here.</td></tr>'}</tbody></table></div>
+      <div class="rb-table table-wrap"><table><thead><tr>${['', 'In the workbook', 'Home in Pandt', 'Rent', 'Last paid (month · date · amount)', 'Tenant\'s IBAN'].map(h => `<th>${e(h)}</th>`).join('')}</tr></thead>
+        <tbody>${shown.map(i => rowHtml(i, r.homes)).join('') || '<tr><td colspan="6" class="muted">Nothing here.</td></tr>'}</tbody></table></div>
       ${r.not_in_workbook.length ? `<details class="rb-missing"><summary>${e(`${r.not_in_workbook.length} homes in Pandt are not in the workbook`)}</summary><p>${r.not_in_workbook.map(h => e(h.name)).join(' · ')}</p></details>` : ''}
       <p class="form-error" role="alert"></p>
       <div class="actions"><button type="button" class="button" data-action="close-modal">Cancel</button><button type="button" class="button primary" data-rb="save">Save starting point</button></div></div>`);
@@ -84,6 +122,14 @@
     b.disabled = false;
   });
 
+  document.addEventListener('input', ev => {
+    const f = ev.target.closest && ev.target.closest('[data-rb-f]');
+    if (!f || !ui.preview) return;
+    const it = ui.preview.items.find(i => i.n === Number(f.dataset.rbF)), k = f.dataset.k;
+    if (k === 'expected') it.expected_cents = cents(f.value);
+    else if (k === 'paid') it.last_paid_cents = cents(f.value);
+    else it[k] = f.value.trim();
+  });
   document.addEventListener('change', ev => {
     const s = ev.target.closest && ev.target.closest('[data-rb-home]');
     if (s && ui.preview) {
@@ -118,7 +164,7 @@
       el.disabled = true;
       try {
         const r = await api('/api/rent-baseline', {method: 'POST', body: {company_id: state.company, items: chosen.map(i => ({property_id: i.property_id, title: i.title,
-          expected_cents: i.expected_cents, last_period: i.last_period, last_paid_on: i.last_paid_on, last_paid_cents: i.last_paid_cents}))}});
+          expected_cents: i.expected_cents, last_period: i.last_period, last_paid_on: i.last_paid_on, last_paid_cents: i.last_paid_cents, iban: i.iban || ''}))}});
         closeModal(); ui.preview = null; toast(`Starting point saved for ${r.saved} homes.`); await loadSaved();
       } catch (e2) { err.textContent = e2.message; el.disabled = false; }
     }
