@@ -22,7 +22,7 @@
   function insights() {
     const out = [];
     const t = todayStr();
-    const invoices = rows('invoices');
+    const invoices = rows('invoices').filter(i => i.released_at);   // a draft was never sent: not owed
     const overdue = invoices.filter(i => i.due_date < lateFrom() && balance(i) > 0);
     if (overdue.length) {
       const sum = overdue.reduce((s, i) => s + balance(i), 0);

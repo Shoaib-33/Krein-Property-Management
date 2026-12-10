@@ -165,7 +165,7 @@
 
   function contextHtml(it) {
     const c = contract(it.contract_id), p = propertyFor(it.contract_id), t = it.tenant, r = rentFor(it.contract_id);
-    const due = rows('invoices').filter(i => i.contract_id === it.contract_id).reduce((s, i) => s + Math.max(0, balance(i)), 0);
+    const due = rows('invoices').filter(i => i.contract_id === it.contract_id && i.released_at).reduce((s, i) => s + Math.max(0, balance(i)), 0);
     const repairs = rows('repairs').filter(x => x.contract_id === it.contract_id && !['done', 'closed'].includes(x.status));
     return `<aside class="ib-context"><h4>Tenant</h4><p><strong>${e(t.name)}</strong><br><small>${e(t.email || '')}${t.phone ? '<br>' + e(t.phone) : ''}</small></p>
       <h4>Home</h4><p>${e(p.name || '')}<br><small>${e(p.address || '')}, ${e(p.city || '')}</small></p>

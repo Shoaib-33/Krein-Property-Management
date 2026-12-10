@@ -133,7 +133,7 @@ function stat(label,value,foot,symbol){const page={'Total properties':'propertie
 function overview(){
   const currentPeriod=(state.data.today||today()).slice(0,7);
   const period=state.overviewPeriod||currentPeriod;
- const invoices=rows('invoices').filter(i=>i.period===period);
+ const invoices=rows('invoices').filter(i=>i.period===period&&i.released_at);
  const billed=invoices.reduce((s,i)=>s+i.total_cents,0)+rows('ledger').filter(l=>l.kind==='credit_note'&&invoices.some(i=>i.id===l.invoice_id)).reduce((s,l)=>s+l.amount_cents,0);
  const received=-rows('ledger').filter(l=>['payment','reversal'].includes(l.kind)&&invoices.some(i=>i.id===l.invoice_id)).reduce((s,l)=>s+l.amount_cents,0);
  const pending=rows('payment_proofs').filter(p=>p.status==='pending');
@@ -233,7 +233,7 @@ function paymentsPage(){
  return heading('Every payment, verified','Review the receipt. Confirm the funds. Keep a clear record.',button('Record a submission','staff-proof','','primary'),'PAYMENT VERIFICATION')+notice('A receipt is evidence of a claimed payment. Confirm actual receipt independently before approving. Staff-submitted receipts require a different reviewer.')+periodBar('payments',periodValue('payments')?`Receipts paid in ${e(periodLabel('payments'))}`:'')+panel('Payment submissions',`${rows('payment_proofs').filter(p=>p.status==='pending').length} waiting for your team`,filters(['All','Pending','Approved','Rejected','Reversed'])+proofTable(list));
 }
 function arrearsPage(){
- const list=rows('invoices').filter(i=>balance(i)>0&&i.due_date<lateFrom());
+ const list=rows('invoices').filter(i=>i.released_at&&balance(i)>0&&i.due_date<lateFrom());
  const cases=rows('arrears_cases').filter(c=>['open','paused'].includes(c.status));
  const pendingPlans=rows('payment_plans').filter(p=>p.status==='pending');
  const age=i=>Math.floor((new Date(today()+'T12:00:00')-new Date(i.due_date+'T12:00:00'))/86400000);
@@ -468,7 +468,7 @@ function showProof(id){
  }else modal('Payment submission',intro+`<p>${badge(p.status)}</p><p class="modal-note">${e(p.review_note||'No review note.')}</p>${p.status==='approved'&&['admin','manager'].includes(company().role)?`<div class="modal-footer">${actionBtn('Reverse payment','reverse-proof',id,'danger')}</div>`:''}`);
 }
 function proofForm(id){
- const invoices=rows('invoices').filter(i=>balance(i)>0);
+ const invoices=rows('invoices').filter(i=>i.released_at&&balance(i)>0);
  if(!invoices.length){toast('There are no unpaid invoices.');return;}
  const selected=id?byId('invoices',id):invoices[0];
  formModal('Record payment submission',[selectField('invoice_id','Invoice',invoices.map(i=>[i.id,`${i.number} · ${tenantFor(i.contract_id).name}`]),{wide:true,value:selected.id}),amountField('amount','Amount paid (€)',(balance(selected)/100).toFixed(2)),dayField('paid_on','Payment date'),selectField('method','Payment method',['Bank transfer','Mobile payment','Cash','Other']),['reference','Transaction / receipt reference','text',{required:false}],['file','Receipt (PDF, PNG or JPEG)','file',{wide:true}],['note','Additional note','textarea',{required:false,wide:true}]],async(data,fd)=>{await api(`/api/invoices/${data.invoice_id}/proof`,{method:'POST',body:fd});},{intro:'A different staff member will need to verify this submission. Maximum file size: 10 MB.',submit:'Submit for verification'});
