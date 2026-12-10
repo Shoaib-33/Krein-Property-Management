@@ -1,5 +1,5 @@
 'use strict';
-/* Contract types and the yearly indexation on the contract's anniversary (app/indexation.py), rent arrears taken over
+/* Contract types and the yearly rent increase from each contract's own date (app/indexation.py), rent arrears taken over
    from before Krein (app/opening_arrears.py), and the same-building check when a tenant is added (app/tenant_address.py).
    window.kreinIndex is used by the dashboard and the home page. */
 (() => {
@@ -25,14 +25,16 @@
   const baseRefresh = refresh;
   refresh = async (...a) => { const r = await baseRefresh(...a); await load(); return r; };
 
-  // the next indexation of a contract: the anniversary of its start date, at the earliest one year after the start;
-  // the letter goes out at least two months before
+  // the next rent increase of a contract: the landlord's own 'may go up from' date (contracts.increase_from), and every
+  // year after it; the letter goes out at least two months before. No date set: no increase reminder.
   function next(c, from = todayS()) {
-    if (!c || !c.start_date) return null;
-    let d = shift(c.start_date, 0, Number(from.slice(0, 4)) - Number(c.start_date.slice(0, 4)));
-    if (d <= from) d = shift(c.start_date, 0, Number(from.slice(0, 4)) - Number(c.start_date.slice(0, 4)) + 1);
-    const first = shift(c.start_date, 0, 1);
-    if (d < first) d = first;
+    if (!c || !c.increase_from) return null;
+    const base = c.increase_from;
+    let d = base;
+    if (d <= from) {
+      d = shift(base, 0, Number(from.slice(0, 4)) - Number(base.slice(0, 4)));
+      if (d <= from) d = shift(base, 0, Number(from.slice(0, 4)) - Number(base.slice(0, 4)) + 1);
+    }
     if (c.end_date && d > c.end_date) return null;
     return {date: d, letterBy: shift(d, -2), rate: rate(c.contract_type, Number(d.slice(0, 4)))};
   }
@@ -43,9 +45,12 @@
 
   // ---- forms ----
   function chooseType(c, done) {
-    formModal('Contract type', [selectField('contract_type', 'Type of rental contract', [['', 'Not set'], ...Object.entries(TYPES)], {value: c.contract_type || '', wide: true})],
+    formModal('Rent increase', [['increase_from', 'Rent may go up from', 'date', {value: c.increase_from || '', required: false, wide: true,
+        hint: 'You get a reminder 2 months before this date, and again every year. Leave empty for no reminder.'}],
+      selectField('contract_type', 'Type of rental contract', [['', 'Not set'], ...Object.entries(TYPES)], {value: c.contract_type || '', wide: true, required: false,
+        hint: 'The type decides which indexation percentage applies.'})],
       async v => { await api(`/api/contracts/${c.id}/type`, {method: 'POST', body: v}); if (done) done(); },
-      {intro: 'The type decides which indexation percentage applies. The indexation date is the anniversary of the start date.', submit: 'Save', success: 'Contract type saved.'});
+      {submit: 'Save', success: 'Saved.'});
   }
   function proposeIndexation(c, done) {
     const n = next(c);
@@ -69,9 +74,24 @@
     const counts = Object.fromEntries(Object.keys(TYPES).map(t => [t, rows('contracts').filter(c => c.contract_type === t && ['active', 'notice given'].includes(c.status)).length]));
     const unset = rows('contracts').filter(c => !c.contract_type && ['active', 'notice given'].includes(c.status)).length;
     const cell = (t, yr) => { const p = rate(t, yr); return `${p == null ? '<span class="muted">—</span>' : `<strong>${e(pct(p))}</strong>`}${edit ? ` <button type="button" class="button link" data-ix="rate" data-type="${t}" data-year="${yr}">${p == null ? 'Set' : 'Change'}</button>` : ''}`; };
-    return panel('Indexation per contract type', 'The yearly increase on the anniversary of each contract’s start date. The letter goes out at least two months before.',
+    return datesPanel() + panel('Indexation per contract type', 'The percentage per contract type and year, used when you propose the yearly increase.',
       table(['Contract type', 'Running contracts', `Increase in ${years[0]}`, `Increase in ${years[1]}`], Object.entries(TYPES).map(([t, label]) => [`<strong>${e(label)}</strong>`, e(counts[t]), cell(t, years[0]), cell(t, years[1])]))
       + (unset ? `<div class="panel-body"><p class="modal-note">${e(`${unset} running contracts have no type yet. Set the type on the home's Contracts tab.`)}</p></div>` : ''));
+  }
+
+  // ---- Rent & valuations: from when the rent of each running contract may go up (the reminder comes 2 months before) ----
+  function datesPanel() {
+    const live = rows('contracts').filter(c => ['active', 'notice given'].includes(c.status));
+    if (!live.length) return '';
+    const can = ['admin', 'manager', 'finance', 'property'].includes(company().role);
+    const missing = live.filter(c => !c.increase_from).length;
+    const list = live.map(c => ({c, n: next(c)})).sort((a, b) => (a.n ? a.n.letterBy : '9999').localeCompare(b.n ? b.n.letterBy : '9999') || (byId('properties', a.c.property_id).name || '').localeCompare(byId('properties', b.c.property_id).name || ''));
+    return panel('Rent increase dates', 'From when the rent of each contract may go up. You get a reminder 2 months before, every year.',
+      (missing ? `<div class="panel-body"><p class="modal-note">${e(`${missing} of ${live.length} contracts have no date yet.`)}</p></div>` : '') + table(['Home', 'Tenant', 'Rent may go up from', 'Reminder on', ''], list.map(({c, n}) => [
+        `<strong>${e(byId('properties', c.property_id).name || '')}</strong>`, e(tenantFor(c.id).name || ''),
+        n ? `<strong>${e(dateLabel(n.date))}</strong>` : c.increase_from ? '<span class="muted">After the contract ends</span>' : '<span class="muted">Not set</span>',
+        n ? e(dateLabel(n.letterBy)) : '—',
+        can ? `<button type="button" class="button small${c.increase_from ? '' : ' primary'}" data-ix="incdate" data-id="${c.id}">${c.increase_from ? 'Change' : 'Set date'}</button>` : ''])));
   }
 
   // ---- Arrears: rent arrears from before Krein ----
@@ -178,12 +198,13 @@
     ev.preventDefault();
     const act = el.dataset.ix;
     if (act === 'arrears') arrearsForm();
+    else if (act === 'incdate') { const c = byId('contracts', Number(el.dataset.id)); if (c && c.id) chooseType(c, () => refresh()); }
     else if (act === 'rate') {
       const t = el.dataset.type, y = Number(el.dataset.year), p = rate(t, y);
       formModal(`Indexation ${TYPES[t]} ${y}`, [['percent', 'Increase (%)', 'number', {value: p == null ? '' : p, step: '0.01', min: -10, required: false, hint: 'Leave empty to remove it.'}],
         ['note', 'Note (optional)', 'text', {required: false, wide: true, placeholder: 'For example: the maximum set by the government for this year'}]],
       async v => { await api('/api/indexation/rates', {method: 'POST', body: {...v, company_id: state.company, contract_type: t, year: y}}); },
-      {intro: `For ${TYPES[t].toLowerCase()} contracts whose anniversary falls in ${y}.`, submit: 'Save', success: 'Indexation saved.'});
+      {intro: `For ${TYPES[t].toLowerCase()} contracts whose increase date falls in ${y}.`, submit: 'Save', success: 'Indexation saved.'});
     }
   });
 })();

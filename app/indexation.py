@@ -1,9 +1,12 @@
 """Contract types and the yearly rent indexation.
 
-Each contract has a type (social rent, mid-market rent or free sector). The indexation date is the anniversary of the
-contract's start date (not one date for everyone), and the letter goes out at least two months before. The company sets
+Each contract has a type (social rent, mid-market rent or free sector). The landlord enters per contract from when the
+rent may go up (contracts.increase_from); the reminder comes two months before that date and again every year. A
+contract without that date gives no reminder. The company sets
 the indexation percentage per contract type and year in Settings; the home page uses it to propose the new rent, which
 then follows the normal rent proposal approval (Rent & valuations)."""
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from .db import audit, connect, now, transaction
@@ -66,6 +69,22 @@ def set_type(contract_id: int, data: dict, user=Depends(current_user)):
         raise HTTPException(422, 'Choose the contract type.')
     with transaction() as conn:
         c = record(conn, 'contracts', contract_id, user, ('manager', 'finance', 'property'))
+        changes = {'contract_type': {'old': c.get('contract_type'), 'new': kind}}
         conn.execute('UPDATE contracts SET contract_type=? WHERE id=?', (kind, contract_id))
-        audit(conn, user['id'], c['company_id'], 'updated', 'contracts', contract_id, {'contract_type': {'old': c.get('contract_type'), 'new': kind}})
+        if 'increase_from' in data:   # from when the rent may go up: the yearly reminder comes two months before
+            day = increase_day(data.get('increase_from'))
+            conn.execute('UPDATE contracts SET increase_from=? WHERE id=?', (day, contract_id))
+            changes['increase_from'] = {'old': c.get('increase_from'), 'new': day}
+        audit(conn, user['id'], c['company_id'], 'updated', 'contracts', contract_id, changes)
     return {'ok': True}
+
+
+def increase_day(raw):
+    """The date from which the rent may go up: empty (no reminder) or a real date."""
+    raw = str(raw or '').strip()[:10]
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError:
+        raise HTTPException(422, 'Enter the date from which the rent may go up, or leave it empty.')

@@ -1,8 +1,8 @@
 """The calendar: every date the software already knows, in one list per company, linked to its home or case.
 
 Sources: case deadlines (Huurcommissie hearings included), rent invoices that are due, repair deadlines, contractor
-appointments, planned and recurring maintenance, inspections, contract end dates, rent indexation (the letter at least
-two months before, and the date the new rent starts), follow-up tasks and expiring energy labels.
+appointments, planned and recurring maintenance, inspections, contract end dates, rent increases (the reminder two
+months before a contract's own 'may go up from' date), follow-up tasks and expiring energy labels.
 
 Also:
 - reminders 7, 3 and 1 days before an important date, as a notice in the software (and an email, when email is set up
@@ -95,30 +95,27 @@ def events(conn, company_id, start: date, end: date, role='admin'):
     for i in q(f'''SELECT i.id,i.kind,i.inspected_on,i.status,c.property_id,{prop} FROM inspections i JOIN contracts c ON c.id=i.contract_id JOIN properties p ON p.id=c.property_id
                    WHERE i.company_id=? AND i.inspected_on BETWEEN ? AND ?''', (company_id, a, b)):
         add(f"inspection-{i['id']}", i['inspected_on'], 'inspection', f"{i['kind']} inspection", i, title_nl=f"Inspectie {i['kind']}", done=i['status'] != 'draft' or i['inspected_on'] < today)
-    contracts = q(f'''SELECT c.id,c.start_date,c.end_date,c.status,c.property_id,{prop} FROM contracts c JOIN properties p ON p.id=c.property_id
+    contracts = q(f'''SELECT c.id,c.start_date,c.end_date,c.increase_from,c.status,c.property_id,{prop} FROM contracts c JOIN properties p ON p.id=c.property_id
                       WHERE c.company_id=? AND c.status IN ('active','notice given')''', (company_id,))
     for c in contracts:
         if c['end_date'] and a <= c['end_date'] <= b:
             add(f"contract-{c['id']}", c['end_date'], 'contract', 'Contract ends', c, contract_id=c['id'], title_nl='Contract eindigt')
-    if role in STAFF:   # rent indexation: each anniversary of the start date, the letter at least two months before
+    if role in STAFF:   # rent increase: only for contracts with their own 'may go up from' date; the reminder two months before, every year
         proposed = {(r['contract_id'], r['effective_from']) for r in q("SELECT contract_id,effective_from FROM rent_proposals WHERE status<>'rejected'")}
         for c in contracts:
             try:
-                first = date.fromisoformat(c['start_date'])
+                first = date.fromisoformat(c['increase_from'])
             except (TypeError, ValueError):
                 continue
-            for year in range(max(start.year, first.year + 1), end.year + 2):
+            for year in range(max(start.year, first.year), end.year + 2):
                 d = _shift(first, years=year - first.year)
                 if c['end_date'] and d.isoformat() > c['end_date']:
                     break
                 done = (c['id'], d.isoformat()) in proposed
                 letter = _shift(d, months=-2)
-                if start <= letter <= end:
-                    add(f"index-letter-{c['id']}-{d.year}", letter.isoformat(), 'indexation_letter', 'Send the rent increase letter', c, contract_id=c['id'], done=done,
-                        title_nl='Verstuur de huurverhogingsbrief', note=f'New rent from {d.isoformat()}')
-                if start <= d <= end:
-                    add(f"index-{c['id']}-{d.year}", d.isoformat(), 'indexation', 'Yearly rent increase', c, contract_id=c['id'], done=done,
-                        title_nl='Jaarlijkse huurverhoging')
+                if start <= letter <= end:   # one entry per contract per year: the calendar stays free for appointments
+                    add(f"index-letter-{c['id']}-{d.year}", letter.isoformat(), 'indexation_letter', 'Rent may go up in 2 months: send the letter', c, contract_id=c['id'], done=done,
+                        title_nl='Huur mag over 2 maanden omhoog: verstuur de brief', note=f'New rent possible from {d.isoformat()}')
     for t in q(f'''SELECT t.id,t.title,t.due_date,t.status,t.category,c.property_id,{prop} FROM tasks t LEFT JOIN contracts c ON c.id=t.contract_id
                    LEFT JOIN properties p ON p.id=c.property_id WHERE t.company_id=? AND t.due_date BETWEEN ? AND ?''', (company_id, a, b)):
         add(f"task-{t['id']}", t['due_date'], 'task', t['title'], t, page=None if t['property_id'] else 'tasks', done=t['status'] == 'done', note=t['category'])

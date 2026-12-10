@@ -4,7 +4,7 @@ import contextlib
 import io
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -61,11 +61,32 @@ class AgendaTests(unittest.TestCase):
         self.assertEqual((case['type'], case['date'], case['property_id'], case['case_id']), ('case', self.day(3), pid, kid))
         self.assertTrue(case['place'])
         types = {x['type'] for x in items}
-        self.assertIn('indexation_letter', types)          # every active contract has a yearly rent increase
+        self.assertNotIn('indexation_letter', types)       # no 'may go up from' date set: no rent increase reminders
+        self.assertNotIn('indexation', types)
         self.assertEqual([x['date'] for x in items], sorted(x['date'] for x in items))
         self.assertEqual(self.client.get('/api/calendar?company_id=1&start=2026-01-01&end=2028-01-01', headers=h).status_code, 422)
         tenant = self.login('tenant@krein.local', 'tenant')
         self.assertIn(self.client.get('/api/calendar?company_id=1', headers=tenant).status_code, (401, 403))
+
+    def test_rent_increase_reminder_from_the_contracts_own_date(self):
+        h = self.login('manager@krein.local')
+        with db.connect() as conn:
+            cid = conn.execute("SELECT id FROM contracts WHERE company_id=1 AND status='active' AND end_date IS NULL ORDER BY id LIMIT 1").fetchone()[0]
+        when = (self.today + timedelta(days=100)).isoformat()
+        self.assertEqual(self.client.post(f'/api/contracts/{cid}/type', headers=h, json={'contract_type': 'free', 'increase_from': 'soon'}).status_code, 422)
+        r = self.client.post(f'/api/contracts/{cid}/type', headers=h, json={'contract_type': 'free', 'increase_from': when})
+        self.assertEqual(r.status_code, 200, r.text)
+        start, end = self.today, self.today + timedelta(days=200)
+        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}', headers=h).json()['events']
+        mine = [x for x in items if x['type'].startswith('indexation') and x.get('contract_id') == cid]
+        self.assertEqual([x['type'] for x in mine], ['indexation_letter'])        # one reminder in this year, none on the date itself
+        letter = mine[0]['date']
+        self.assertTrue(letter < when and (date.fromisoformat(when) - date.fromisoformat(letter)).days in range(58, 63))   # 2 months before
+        later = self.client.get(f"/api/calendar?company_id=1&start={(self.today + timedelta(days=330)).isoformat()}&end={(self.today + timedelta(days=330 + 100)).isoformat()}", headers=h).json()['events']
+        self.assertTrue(any(x['type'] == 'indexation_letter' and x.get('contract_id') == cid for x in later))   # and again the next year
+        self.client.post(f'/api/contracts/{cid}/type', headers=h, json={'contract_type': 'free', 'increase_from': ''})
+        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}', headers=h).json()['events']
+        self.assertFalse([x for x in items if x['type'].startswith('indexation')])
 
     def test_subscription_link(self):
         h = self.login('manager@krein.local')

@@ -26,7 +26,7 @@
     const overdue = tasks.filter(t => t.due_date < todayStr());
     const soon = tasks.filter(t => t.due_date >= todayStr() && t.due_date <= addMonths(todayStr(), 1));
     const proofs = money_ ? rows('payment_proofs').filter(p => p.status === 'pending') : [];
-    // the yearly rent increase: on the anniversary of each contract's start date, the letter at least two months before;
+    // the yearly rent increase: from each contract's own 'may go up from' date, the letter at least two months before;
     // shown from four months ahead, unless an increase from that date is already proposed
     const IX = window.kreinIndex, horizon = addMonths(todayStr(), 4);
     const toIndex = homes.filter(x => x.live).map(x => ({x, n: IX ? IX.next(x.live) : null})).filter(({x, n}) => n && n.date <= horizon

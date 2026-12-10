@@ -666,6 +666,12 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V70: the date from which the rent of a contract may go up (set by the landlord per contract); the reminder comes two
+# months before it, every year, instead of a reminder on every contract's anniversary
+V70 = '''
+ALTER TABLE contracts ADD COLUMN increase_from TEXT
+'''
+
 V69 = '''
 ALTER TABLE inspections ADD COLUMN report TEXT;
 ALTER TABLE documents ADD COLUMN inspection_id INTEGER REFERENCES inspections(id);
@@ -1240,6 +1246,9 @@ ALTER TABLE inspections ADD COLUMN report TEXT;
 ALTER TABLE documents ADD COLUMN inspection_id BIGINT REFERENCES inspections(id);
 CREATE INDEX documents_inspection ON documents(inspection_id);
 ''',
+    70: '''
+ALTER TABLE contracts ADD COLUMN increase_from TEXT;
+''',
 }
 
 
@@ -1743,6 +1752,9 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (69, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=70').fetchone():
+            conn.execute(V70.strip())
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (70, now()))
         conn.commit()
     except Exception:
         conn.rollback()
