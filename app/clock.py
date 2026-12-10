@@ -13,3 +13,12 @@ def local_today():
         except Exception:
             pass  # an unknown name falls back to the server's own date rather than breaking the app
     return date.today()
+
+
+GRACE_DAYS = 3   # rent due on the 1st counts as late from the 5th: a few days for the bank transfer to arrive
+
+
+def late_cutoff():
+    """An open invoice is overdue when its due date is before this date (today minus the grace days)."""
+    from datetime import timedelta
+    return (local_today() - timedelta(days=GRACE_DAYS)).isoformat()

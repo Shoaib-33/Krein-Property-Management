@@ -23,7 +23,7 @@
     const out = [];
     const t = todayStr();
     const invoices = rows('invoices');
-    const overdue = invoices.filter(i => i.due_date < t && balance(i) > 0);
+    const overdue = invoices.filter(i => i.due_date < lateFrom() && balance(i) > 0);
     if (overdue.length) {
       const sum = overdue.reduce((s, i) => s + balance(i), 0);
       const oldest = Math.max(...overdue.map(i => daysBetween(i.due_date, t)));

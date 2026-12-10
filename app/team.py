@@ -8,7 +8,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from .db import audit, connect, now, transaction
 from .main import choice, insert, integer, text_field
 from .security import authorize, current_user, expiry, password_hash, token_hash
@@ -147,7 +147,7 @@ def group_overview(user=Depends(current_user)):
                 roll = conn.execute(f'SELECT COALESCE(SUM((SELECT r.basic_cents+r.service_cents FROM rent_versions r WHERE r.contract_id=c.id AND r.effective_from<=? ORDER BY r.effective_from DESC LIMIT 1)),0) FROM contracts c WHERE {active}', (today, cid, today, today)).fetchone()[0]
                 bal = '(SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)'
                 open_n, open_sum = conn.execute(f'SELECT COUNT(*),COALESCE(SUM(b),0) FROM (SELECT {bal} b FROM invoices i WHERE i.company_id=? AND i.released_at IS NOT NULL) WHERE b>0', (cid,)).fetchone()
-                late_n, late_sum = conn.execute(f'SELECT COUNT(*),COALESCE(SUM(b),0) FROM (SELECT {bal} b FROM invoices i WHERE i.company_id=? AND i.released_at IS NOT NULL AND i.due_date<?) WHERE b>0', (cid, today)).fetchone()
+                late_n, late_sum = conn.execute(f'SELECT COUNT(*),COALESCE(SUM(b),0) FROM (SELECT {bal} b FROM invoices i WHERE i.company_id=? AND i.released_at IS NOT NULL AND i.due_date<?) WHERE b>0', (cid, late_cutoff())).fetchone()
                 item.update({'rent_roll_cents': roll, 'open_invoices': open_n, 'open_cents': open_sum, 'overdue_invoices': late_n, 'overdue_cents': late_sum,
                              'drafts': conn.execute('SELECT COUNT(*) FROM invoices WHERE company_id=? AND released_at IS NULL', (cid,)).fetchone()[0]})
             out.append(item)

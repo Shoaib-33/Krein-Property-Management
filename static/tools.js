@@ -114,7 +114,7 @@
     const t = byId('doc_templates', id);
     if (!rows('contracts').length) return toast('Add a tenancy first.');
     const needsArrears = /\{\{\s*arrears\./.test(t.body);
-    const overdue = cid => rows('invoices').filter(i => i.contract_id === cid && i.due_date < (state.data.today || today())).reduce((s, i) => s + Math.max(0, balance(i)), 0);
+    const overdue = cid => rows('invoices').filter(i => i.contract_id === cid && i.due_date < lateFrom()).reduce((s, i) => s + Math.max(0, balance(i)), 0);
     let opts = contractOptions().map(([v, l]) => ({v, l, due: overdue(Number(v))}));
     if (needsArrears) opts = opts.sort((a, b) => b.due - a.due).map(o => ({...o, l: o.due ? `${o.l} (overdue ${money(o.due)})` : `${o.l} (nothing overdue)`}));
     modal(`Generate: ${t.name}`, `${needsArrears ? '<p class="modal-note">This letter is about unpaid rent. Tenancies with overdue invoices are listed first.</p>' : ''}<div class="field"><label for="g-contract">Tenancy</label><select id="g-contract">${opts.map(o => `<option value="${o.v}">${e(o.l)}</option>`).join('')}</select></div>

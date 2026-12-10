@@ -62,6 +62,35 @@ class PagingTests(unittest.TestCase):
         self.assertEqual(stats[period_back(6)]['paid'], 0)
         self.assertEqual(data['invoice_window']['total'], len(self.client.get('/api/invoices?company_id=1&page_size=200').json()['items']) + 0 if data['invoice_window']['total'] <= 200 else data['invoice_window']['total'])
 
+    def test_status_tabs_and_grace_days_before_overdue(self):
+        from datetime import timedelta
+        from app.main import process_overdue_invoices
+        listed = self.client.get('/api/invoices?company_id=1&page_size=200').json()
+        tabs = listed['tabs']
+        self.assertEqual(tabs['all'], listed['total'])
+        self.assertEqual(tabs['all'], tabs['draft'] + tabs['sent'] + tabs['overdue'] + tabs['paid'])
+        row = listed['items'][0]
+        self.assertTrue(row['tenant_id'] and row['property_id'])     # the names in the list open these pages
+        late = self.client.get('/api/invoices?company_id=1&tab=overdue&page_size=200').json()
+        self.assertEqual(late['total'], tabs['overdue'])
+        self.assertTrue(all(i['released_at'] and i['balance_cents'] > 0 for i in late['items']))
+        # an unpaid invoice due 2 days ago is still within the grace days; after 4 days it is overdue
+        inv = self.client.get(f'/api/invoices?company_id=1&period={period_back(0)}').json()['items'][0]
+        with db.transaction() as conn:
+            conn.execute('UPDATE invoices SET released_at=COALESCE(released_at,?) WHERE id=?', ('2026-01-01T00:00:00+00:00', inv['id']))
+            conn.execute("DELETE FROM ledger WHERE invoice_id=? AND kind IN ('payment','reversal')", (inv['id'],))
+            conn.execute('DELETE FROM arrears_cases WHERE invoice_id=?', (inv['id'],))
+        for days, tab, status in ((2, 'sent', 'Unpaid'), (3, 'sent', 'Unpaid'), (4, 'overdue', 'Overdue')):
+            with db.transaction() as conn:
+                conn.execute('UPDATE invoices SET due_date=? WHERE id=?', ((date.today() - timedelta(days=days)).isoformat(), inv['id']))
+            process_overdue_invoices(1)
+            got = next(i for i in self.client.get(f"/api/invoices?company_id=1&q={inv['number']}").json()['items'] if i['id'] == inv['id'])
+            self.assertEqual((days, got['tab'], got['status']), (days, tab, status))
+            with db.connect() as conn:
+                case = conn.execute('SELECT 1 FROM arrears_cases WHERE invoice_id=?', (inv['id'],)).fetchone()
+            self.assertEqual(bool(case), tab == 'overdue')       # no reminder during the grace days
+        self.assertTrue(self.client.get('/api/data?company_id=1').json()['late_from'])
+
     def test_invoice_list_pages_searches_and_filters(self):
         first = self.client.get('/api/invoices?company_id=1&page_size=5').json()
         self.assertEqual((first['page'], len(first['items'])), (1, 5))

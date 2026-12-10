@@ -4,6 +4,8 @@ const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<
 const money = cents => new Intl.NumberFormat('en-NL', {style:'currency',currency:'EUR',maximumFractionDigits:2}).format((cents || 0)/100);
 const dateLabel = value => value ? new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric'}).format(new Date(value.slice(0,10)+'T12:00:00')) : '—';
 const today = () => new Date().toLocaleDateString('en-CA');
+// rent counts as late only after a few grace days (the server sends late_from = today minus those days)
+const lateFrom = () => (state && state.data && state.data.late_from) || new Date(Date.now() - 3 * 864e5).toLocaleDateString('en-CA');
 const initials = name => (name || '?').split(' ').filter(Boolean).map(s=>s[0]).slice(0,2).join('').toUpperCase();
 const state = {me:null,company:null,data:{},page:'overview',filter:'All',search:'',busy:false,overviewPeriod:null};
 let pendingPortfolioImportFile = null;
@@ -69,7 +71,7 @@ const dueCell = cid => {if(!scheduleFor(cid).contract_id)return '<span class="mu
 const nextCell = cid => {if(!scheduleFor(cid).contract_id)return '<span class="muted">—</span>';const n=scheduleFor(cid).next;return n?`<strong>${dateLabel(n.date)}</strong><small>${money(n.amount_cents)} · ${dueWhen(n.days)}</small><small>${n.issue_on?`Invoice goes out ${dateLabel(n.issue_on)}`:'Invoice goes out automatically'}</small>`:'<span class="muted">None scheduled</span>';};
 const rentFor = cid => {const versions=rows('rent_versions').filter(r=>r.contract_id===cid).sort((a,b)=>b.effective_from.localeCompare(a.effective_from));return versions.find(r=>r.effective_from<=(state.data.today||today()))||((contract(cid).status==='pending signature'||contract(cid).start_date>(state.data.today||today()))?versions[versions.length-1]:null)||{};};
 const balance = invoice => rows('ledger').filter(l=>l.invoice_id===invoice.id).reduce((sum,l)=>sum+l.amount_cents,0);
-const invStatus = inv => balance(inv)<=0 ? 'Paid' : balance(inv)<inv.total_cents ? 'Partially paid' : inv.due_date<(state.data.today||today()) ? 'Overdue' : 'Unpaid';
+const invStatus = inv => balance(inv)<=0 ? 'Paid' : balance(inv)<inv.total_cents ? 'Partially paid' : inv.due_date<lateFrom() ? 'Overdue' : 'Unpaid';
 const activeContract = pid => rows('contracts').find(c=>c.property_id===pid && c.start_date<=(state.data.today||today()) && (!c.end_date || c.end_date>=(state.data.today||today())));
 const tenantCell = tenant => `<div class="tenant-cell"><span class="avatar">${e(initials(tenant.name))}</span><div><strong>${e(tenant.name || 'Unknown tenant')}</strong><small>${e(tenant.email || '')}</small></div></div>`;
 const empty = (title='Nothing here yet',copy='New records will appear here as your workspace grows.',action='') => `<div class="empty">${icon('folder')}<h3>${e(title)}</h3><p>${e(copy)}</p>${action}</div>`;
@@ -231,7 +233,7 @@ function paymentsPage(){
  return heading('Every payment, verified','Review the receipt. Confirm the funds. Keep a clear record.',button('Record a submission','staff-proof','','primary'),'PAYMENT VERIFICATION')+notice('A receipt is evidence of a claimed payment. Confirm actual receipt independently before approving. Staff-submitted receipts require a different reviewer.')+periodBar('payments',periodValue('payments')?`Receipts paid in ${e(periodLabel('payments'))}`:'')+panel('Payment submissions',`${rows('payment_proofs').filter(p=>p.status==='pending').length} waiting for your team`,filters(['All','Pending','Approved','Rejected','Reversed'])+proofTable(list));
 }
 function arrearsPage(){
- const list=rows('invoices').filter(i=>balance(i)>0&&i.due_date<today());
+ const list=rows('invoices').filter(i=>balance(i)>0&&i.due_date<lateFrom());
  const cases=rows('arrears_cases').filter(c=>['open','paused'].includes(c.status));
  const pendingPlans=rows('payment_plans').filter(p=>p.status==='pending');
  const age=i=>Math.floor((new Date(today()+'T12:00:00')-new Date(i.due_date+'T12:00:00'))/86400000);

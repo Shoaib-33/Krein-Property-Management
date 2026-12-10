@@ -6,7 +6,7 @@ next  = the next month with no invoice yet; it is billed automatically, so this 
 import calendar
 import os
 from datetime import date, timedelta
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 
 
 def month_start(base, offset):
@@ -64,7 +64,7 @@ def payment_schedule(conn, contract, today=None):
     if due:
         days = (date.fromisoformat(due['due_date']) - today).days
         out['due'] = {'invoice_id': due['id'], 'number': due['number'], 'period': due['period'], 'date': due['due_date'], 'amount_cents': due['balance'], 'days': days,
-                      'overdue': days < 0, 'open_count': open_count, 'open_total_cents': open_total}
+                      'overdue': days < -GRACE_DAYS, 'open_count': open_count, 'open_total_cents': open_total}
     if contract['status'] in ('active', 'notice given'):
         for k in range(0, 14):
             first = month_start(today, k)

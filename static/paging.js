@@ -10,7 +10,8 @@
   const SPECS = {
     invoices: {
       title: 'Rental invoices', sub: 'Issued invoices retain the original rent and tenant details. Search all of them, any month.', endpoint: '/api/invoices', merge: true,
-      placeholder: 'Search invoice number, tenant or property', filters: [['status', 'Status', ['All', 'Unpaid', 'Partially paid', 'Overdue', 'Paid']], ['email', 'Email', ['All', 'Drafts', 'Sent', 'Queued', 'Failed', 'Not emailed']], ['period', 'Month', 'month']],
+      placeholder: 'Search invoice number, tenant or property', tabs: [['all', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']],
+      filters: [['email', 'Email', ['All', 'Drafts', 'Sent', 'Queued', 'Failed', 'Not emailed']], ['period', 'Month', 'month']],
       head: ['Invoice', 'Tenant / property', 'Amount', 'Outstanding', 'Due', 'Status', 'Email', ''],
       row: i => [`<strong>${e(i.number)}</strong><small>${e(i.period)}</small>`, peopleCell(i), `<span class="amount">${money(i.total_cents)}</span>`,
         money(i.balance_cents) + partsCell(i), dateLabel(i.due_date), badge(i.status), emailCell(i), `<div class="actions"><a class="button small" href="/api/invoices/${i.id}/pdf">View PDF</a>${actionBtn('Manage', 'invoice-detail', i.id)}</div>`],
@@ -30,9 +31,12 @@
     }
   };
   // a shared home: everyone on the contract in one row, each person's own part, and the email each of them got
+  // the names open the tenant's page and the address the home's page
+  const who = (id, name, cls = '') => id ? `<button type="button" class="pg-link ${cls}" data-tenant="${id}">${e(name)}</button>` : `<strong class="${cls}">${e(name)}</strong>`;
+  const home = i => i.property_id ? `<button type="button" class="pg-link pg-home" data-action="property-detail" data-id="${i.property_id}">${e(i.property_name)}</button>` : e(i.property_name);
   const peopleCell = i => (i.people || []).length > 1
-    ? `${i.people.map(n => `<strong class="pg-person">${e(n)}</strong>`).join('')}<small>${e(i.property_name)} · shared bill</small>`
-    : `<strong>${e(i.tenant_name)}</strong><small>${e(i.property_name)}</small>`;
+    ? `${i.people.map((n, k) => who((i.people_ids || [])[k], n, 'pg-person')).join('')}<small>${home(i)} · shared bill</small>`
+    : `${who(i.tenant_id, i.tenant_name)}<small>${home(i)}</small>`;
   const partsCell = i => (i.shares || []).length ? `<div class="co-shares">${i.shares.map(s => `<small class="${s.paid_cents >= s.share_cents ? 'ok' : ''}">${e(s.name.split(' ')[0])}: ${s.paid_cents >= s.share_cents ? 'paid ✓' : money(s.share_cents - s.paid_cents) + ' open'}</small>`).join('')}</div>` : '';
   const oneMail = m => {
     const tag = m.status === 'sent' ? badge('Sent', 'green') : ['queued', 'sending'].includes(m.status) ? badge('Queued', 'amber') : m.status === 'failed' ? badge('Failed', 'red') : badge(m.status, 'gray');
@@ -52,7 +56,7 @@
     return `<div class="pg-email">${badge('Not emailed', 'gray')}<small>${e(i.email_note || '')}</small>${i.email_note && i.email_note === 'Not sent yet' ? act('Send email') : ''}</div>`;
   };
   const PAGER = {};
-  const st = id => PAGER[id] ||= {page: 1, size: 50, q: '', f: {}, seq: 0, html: '', foot: '', kinds: []};
+  const st = id => PAGER[id] ||= {page: 1, size: 50, q: '', f: {}, tab: 'all', counts: null, seq: 0, html: '', foot: '', kinds: []};
   // read the list's filters, or set some (and start at page 1): pagerFilter('invoices', {email: 'Drafts', period: '2026-11'})
   window.pagerFilter = (id, f) => { const s = st(id); if (f) { Object.assign(s.f, f); s.page = 1; } return s.f; };
 
@@ -71,10 +75,16 @@
       return `<label class="pg-f">${e(label)}<select data-pg-f="${key}">${options.map(o => `<option ${((s.f[key] || 'All') === o) ? 'selected' : ''}>${e(o)}</option>`).join('')}</select></label>`;
     }).join('');
     return `<section class="panel pager" data-pager="${id}"><div class="panel-header"><div><h2>${e(spec.title)}</h2><p>${e(spec.sub)}</p></div></div>
+      ${spec.tabs ? `<div class="pg-tabs" role="tablist">${tabsHtml(id)}</div>` : ''}
       <div class="pg-tools"><label class="ib-search">${icon('search')}<input type="search" data-pg-q placeholder="${e(spec.placeholder)}" value="${e(s.q)}" autocomplete="off"></label>${filters}<span class="pg-count" aria-live="polite"></span></div>
       <div class="pg-body">${s.html || '<div class="pg-loading">Loading…</div>'}</div><div class="pg-foot">${s.foot}</div></section>`;
   }
 
+  // status tabs (Alle · Concept · Verstuurd · Achterstallig · Betaald) with how many invoices each holds
+  function tabsHtml(id) {
+    const s = st(id);
+    return SPECS[id].tabs.map(([k, label]) => `<button type="button" role="tab" class="pg-tab${s.tab === k ? ' active' : ''}${k === 'overdue' && s.counts && s.counts.overdue ? ' late' : ''}" aria-selected="${s.tab === k}" data-pg-tab="${k}">${e(label)}<span>${s.counts ? fmt(s.counts[k] || 0) : '·'}</span></button>`).join('');
+  }
   function upsert(list, items) {
     const index = new Map(list.map((x, i) => [x.id, i]));
     for (const item of items || []) { if (index.has(item.id)) list[index.get(item.id)] = item; else list.push(item); }
@@ -82,13 +92,14 @@
   function mergeRecords(r) {
     const d = state.data;
     if (r.invoices) upsert(d.invoices ||= [], r.invoices);
-    if (r.items && r.items.length && r.items[0].number && r.items[0].period) upsert(d.invoices ||= [], r.items.map(({tenant_name, property_name, balance_cents, status, ...rest}) => rest));
+    if (r.items && r.items.length && r.items[0].number && r.items[0].period) upsert(d.invoices ||= [], r.items.map(({tenant_name, property_name, balance_cents, status, tab, tenant_id, property_id, people_ids, ...rest}) => rest));
     upsert(d.ledger ||= [], r.ledger); upsert(d.payment_proofs ||= [], r.payment_proofs);
   }
 
   function paint(box, id, r) {
     const spec = SPECS[id], s = st(id);
     if (r.kinds) s.kinds = r.kinds;
+    if (r.tabs) { s.counts = r.tabs; const bar = box.querySelector('.pg-tabs'); if (bar) bar.innerHTML = tabsHtml(id); }
     s.html = r.items.length ? table(spec.head, r.items.map(spec.row)) : `<div class="empty"><h3>Nothing found</h3><p>${s.q || Object.values(s.f).some(v => v && v !== 'All') ? 'Try a different search or clear the filters.' : 'There are no records yet.'}</p></div>`;
     const from = r.total ? (r.page - 1) * r.page_size + 1 : 0, to = Math.min(r.total, r.page * r.page_size);
     s.foot = `<span>Showing <strong>${fmt(from)}–${fmt(to)}</strong> of <strong>${fmt(r.total)}</strong></span><span class="pg-nav"><label>Rows <select data-pg-size>${SIZES.map(n => `<option ${n === s.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -105,6 +116,7 @@
     const spec = SPECS[id], s = st(id), seq = ++s.seq;
     const params = new URLSearchParams({company_id: state.company, page: s.page, page_size: s.size, q: s.q});
     for (const [k, v] of Object.entries(s.f)) if (v && v !== 'All') params.set(k, v);
+    if (spec.tabs && s.tab !== 'all') params.set('tab', s.tab);
     box.classList.add('loading');
     try {
       const r = await api(`${spec.endpoint}?${params}`);
@@ -159,6 +171,14 @@
     const id = boxOf(el).dataset.pager, s = st(id);
     if (el.matches('[data-pg-f]')) { s.f[el.dataset.pgF] = el.value; s.page = 1; load(id); }
     else if (el.matches('[data-pg-size]')) { s.size = Number(el.value); s.page = 1; load(id); }
+  });
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest && ev.target.closest('[data-pg-tab]');
+    if (!t) return;
+    const id = boxOf(t).dataset.pager, s = st(id);
+    s.tab = t.dataset.pgTab; s.page = 1;
+    boxOf(t).querySelector('.pg-tabs').innerHTML = tabsHtml(id);
+    load(id);
   });
   document.addEventListener('click', ev => {
     const b = ev.target.closest && ev.target.closest('[data-pg-go]');

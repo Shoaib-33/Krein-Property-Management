@@ -12,7 +12,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from . import db
 from .db import audit, connect, now, transaction
 from .portal_access import notify
@@ -251,7 +251,7 @@ def build_statement(conn, portfolio, period):
     fee = int((Decimal(total_collected) * Decimal(str(portfolio['fee_percent'])) / Decimal(100)).quantize(Decimal(1), rounding=ROUND_HALF_UP)) if total_collected > 0 else 0
     arrears = []
     today = local_today().isoformat()
-    for r in conn.execute(f'SELECT i.id,i.number,i.due_date,i.total_cents,c.property_id,p.name property FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN properties p ON p.id=c.property_id WHERE c.property_id IN ({marks}) AND i.released_at IS NOT NULL AND i.due_date<? ORDER BY i.due_date', (*ids, today)):
+    for r in conn.execute(f'SELECT i.id,i.number,i.due_date,i.total_cents,c.property_id,p.name property FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN properties p ON p.id=c.property_id WHERE c.property_id IN ({marks}) AND i.released_at IS NOT NULL AND i.due_date<? ORDER BY i.due_date', (*ids, late_cutoff())):
         open_cents = conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (r['id'],)).fetchone()[0]
         if open_cents > 0:
             arrears.append({'number': r['number'], 'property': r['property'], 'due_date': r['due_date'], 'open_cents': open_cents})
@@ -421,7 +421,7 @@ def owner_data(user=Depends(current_user)):
             statements = [dict(r) for r in conn.execute(f"SELECT s.id,s.portfolio_id,s.period,s.collected_cents,s.fee_cents,s.expenses_cents,s.net_cents,s.status,s.published_at,s.paid_on,s.payout_reference,p.name portfolio FROM owner_statements s JOIN portfolios p ON p.id=s.portfolio_id WHERE s.portfolio_id IN ({pm}) AND s.status IN ('published','paid') ORDER BY s.period DESC,s.id DESC", pids)]
             ids = [u['id'] for u in units]
             im = ','.join('?' for _ in ids) or 'NULL'
-            for r in conn.execute(f'SELECT i.id,i.number,i.due_date,i.total_cents,p.name property FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN properties p ON p.id=c.property_id WHERE c.property_id IN ({im}) AND i.released_at IS NOT NULL AND i.due_date<? ORDER BY i.due_date', (*ids, today)):
+            for r in conn.execute(f'SELECT i.id,i.number,i.due_date,i.total_cents,p.name property FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN properties p ON p.id=c.property_id WHERE c.property_id IN ({im}) AND i.released_at IS NOT NULL AND i.due_date<? ORDER BY i.due_date', (*ids, late_cutoff())):
                 open_cents = conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (r['id'],)).fetchone()[0]
                 if open_cents > 0:
                     arrears.append({'number': r['number'], 'property': r['property'], 'due_date': r['due_date'], 'open_cents': open_cents})

@@ -3,7 +3,7 @@ payment dates, every invoice with how it was paid (bank statement, uploaded rece
 credit notes), deposit, requests, repairs and documents. Money is left out for roles that do not handle money."""
 from fastapi import APIRouter, Depends
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from .db import connect
 from .main import invoice_balance
 from .schedule import payment_schedule
@@ -85,6 +85,6 @@ def tenant_file(tenant_id: int, user=Depends(current_user)):
             'arrears': rows(conn, f'SELECT a.id,a.status,a.invoice_id,i.number FROM arrears_cases a JOIN invoices i ON i.id=a.invoice_id WHERE a.contract_id IN ({marks}) AND a.status IN ("open","paused")', ids),
             'totals': {'billed_cents': billed, 'paid_cents': sum(p['amount_cents'] for p in payments if p['how'] not in ('credit note',)),
                        'open_cents': sum(i['balance_cents'] for i in invoices if i['released_at'] and i['balance_cents'] > 0),
-                       'overdue_cents': sum(i['balance_cents'] for i in invoices if i['released_at'] and i['balance_cents'] > 0 and i['due_date'] < local_today().isoformat())},
+                       'overdue_cents': sum(i['balance_cents'] for i in invoices if i['released_at'] and i['balance_cents'] > 0 and i['due_date'] < late_cutoff())},
         })
     return out

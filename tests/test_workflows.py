@@ -395,7 +395,7 @@ class WorkflowTests(unittest.TestCase):
             conn.execute('DROP TRIGGER invoice_no_update')
             conn.execute('UPDATE invoices SET due_date=?',(date.today().isoformat(),))
             conn.execute('UPDATE invoices SET due_date=? WHERE id=?',((date.today()-timedelta(days=9)).isoformat(),invoice['id']))
-            conn.execute('UPDATE invoices SET due_date=? WHERE id=?',((date.today()-timedelta(days=3)).isoformat(),followup_invoice['id']))
+            conn.execute('UPDATE invoices SET due_date=? WHERE id=?',((date.today()-timedelta(days=4)).isoformat(),followup_invoice['id']))
         smtp_env={
             'KREIN_SMTP_HOST':'smtp.example.test','KREIN_SMTP_PORT':'587',
             'KREIN_SMTP_FROM':'krein@example.test','KREIN_PUBLIC_URL':'https://krein.example.test',

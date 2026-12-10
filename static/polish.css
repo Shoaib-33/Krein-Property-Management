@@ -216,6 +216,20 @@ body.scrolled .topbar{box-shadow:0 6px 20px rgba(18,52,40,.08)}
 .pg-page{font-weight:700;color:var(--ink)}
 .ib-more{padding:10px 14px;text-align:center}.ib-more span{color:var(--muted);font-weight:500}
 @media(max-width:560px){.pager .pg-tools,.pg-foot{padding-left:14px;padding-right:14px}.pg-count{margin-left:0}}
+/* invoice status tabs and the clickable tenant / home names */
+.pg-tabs{display:flex;gap:4px;padding:0 22px;margin-bottom:14px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.pg-tab{appearance:none;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:10px 12px 9px;font:inherit;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.pg-tab span{font-size:12px;font-weight:700;background:#eef3f0;color:var(--ink-2);border-radius:999px;padding:1px 8px;min-width:22px;text-align:center}
+.pg-tab:hover{color:var(--ink)}
+.pg-tab.active{color:var(--brand);border-bottom-color:var(--brand)}
+.pg-tab.active span{background:var(--brand);color:#fff}
+.pg-tab.late span{background:#fbe4e1;color:var(--red,#bc534b)}
+.pg-tab.late.active span{background:var(--red,#bc534b);color:#fff}
+.pg-link{appearance:none;background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;text-align:left;display:block}
+.pg-link:hover,.pg-link:focus-visible{color:var(--brand);text-decoration:underline}
+small .pg-link.pg-home{display:inline;font-weight:inherit;color:inherit}
+small .pg-link.pg-home:hover{color:var(--brand)}
+@media(max-width:560px){.pg-tabs{padding:0 10px}}
 .pager .table-tools{display:none}
 
 /* Language switch (i18n.js): always at the top */

@@ -9,7 +9,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from .db import connect
 from .security import authorize, current_user
 
@@ -17,6 +17,7 @@ router = APIRouter()
 FINANCE = ('manager', 'finance')
 WINDOW_MONTHS = 3
 INVOICE_COLUMNS = 'i.id,i.company_id,i.contract_id,i.number,i.period,i.due_date,i.basic_cents,i.service_cents,i.total_cents,i.created_at,i.released_at'
+TABS = ('all', 'draft', 'sent', 'overdue', 'paid')   # draft: not sent yet; sent: waiting for payment; overdue: past the grace days
 BALANCE = '(SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)'
 
 
@@ -82,8 +83,9 @@ def finance_company(conn, user, company_id):
 
 
 @router.get('/api/invoices')
-def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str = '', email: str = 'All', page: int = 1, page_size: int = 50, user=Depends(current_user)):
+def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str = '', email: str = 'All', tab: str = 'all', page: int = 1, page_size: int = 50, user=Depends(current_user)):
     page, page_size, offset = page_args(page, page_size)
+    tab = tab if tab in TABS else 'all'
     status = status if status in ('Paid', 'Partially paid', 'Overdue', 'Unpaid') else ''
     with connect() as conn:
         only = finance_company(conn, user, company_id)
@@ -98,15 +100,22 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
             where.append("(i.number LIKE ? ESCAPE '\\' OR t.name LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR t.email LIKE ? ESCAPE '\\')")
             params += [like(q.strip())] * 4
         job = lambda col: f"(SELECT j.{col} FROM outbound_email_jobs j WHERE j.invoice_id=i.id AND j.kind='invoice_issued' ORDER BY j.id LIMIT 1)"   # one invoice can have an email per co-tenant: show the first
-        base = f'''SELECT {INVOICE_COLUMNS}, t.name AS tenant_name, t.email AS tenant_email, p.name AS property_name, {BALANCE} AS balance_cents,
+        base = f'''SELECT {INVOICE_COLUMNS}, t.name AS tenant_name, t.email AS tenant_email, p.name AS property_name, c.tenant_id, c.property_id, {BALANCE} AS balance_cents,
                    {job('id')} AS email_job_id, {job('status')} AS email_status, {job('sent_at')} AS email_sent_at, {job('last_error')} AS email_error, {job('recipient')} AS email_to,
-                   CASE WHEN {BALANCE}<=0 THEN 'Paid' WHEN {BALANCE}<i.total_cents THEN 'Partially paid' WHEN i.due_date<? THEN 'Overdue' ELSE 'Unpaid' END AS status
+                   CASE WHEN {BALANCE}<=0 THEN 'Paid' WHEN {BALANCE}<i.total_cents THEN 'Partially paid' WHEN i.released_at IS NOT NULL AND i.due_date<? THEN 'Overdue' ELSE 'Unpaid' END AS status,
+                   CASE WHEN i.released_at IS NULL THEN 'draft' WHEN {BALANCE}<=0 THEN 'paid' WHEN i.due_date<? THEN 'overdue' ELSE 'sent' END AS tab
                    FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id
                    WHERE {' AND '.join(where)}'''
-        today = local_today().isoformat()
+        today = late_cutoff()   # overdue only after the grace days
         email = email.lower() if email.lower() in ('sent', 'queued', 'failed') else ('none' if email == 'Not emailed' else 'draft' if email == 'Drafts' else '')
         sql = f'SELECT * FROM ({base}) AS x WHERE 1=1' + (' AND status=?' if status else '') + (' AND released_at IS NULL' if email == 'draft' else ' AND released_at IS NOT NULL AND email_status IS NULL' if email == 'none' else ' AND email_status=?' if email else '')
-        args = [today, *params] + ([status] if status else []) + ([email] if email and email not in ('none', 'draft') else [])
+        args = [today, today, *params] + ([status] if status else []) + ([email] if email and email not in ('none', 'draft') else [])
+        # the tabs above the list: how many invoices each one holds with the other filters applied
+        counts = dict(conn.execute(f'SELECT tab, COUNT(*) FROM ({sql}) AS y GROUP BY tab', args).fetchall())
+        tabs = {'all': sum(counts.values()), **{k: counts.get(k, 0) for k in TABS if k != 'all'}}
+        if tab != 'all':
+            sql += ' AND tab=?'
+            args.append(tab)
         total = conn.execute(f'SELECT COUNT(*) FROM ({sql}) AS y', args).fetchone()[0]
         items = rows_for(conn, f'{sql} ORDER BY due_date DESC, id DESC LIMIT ? OFFSET ?', (*args, page_size, offset))
         ledger, proofs = records_for(conn, [i['id'] for i in items])
@@ -121,7 +130,9 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
             for i in items:
                 i['emails'] = [m for m in mails if m['invoice_id'] == i['id']]
                 i['shares'] = invoice_shares(conn, i)
-                i['people'] = [r[0] for r in conn.execute('SELECT t.name FROM contract_people cp JOIN tenants t ON t.id=cp.tenant_id WHERE cp.contract_id=? ORDER BY cp.main DESC', (i['contract_id'],))]
+                people = conn.execute('SELECT t.id,t.name FROM contract_people cp JOIN tenants t ON t.id=cp.tenant_id WHERE cp.contract_id=? ORDER BY cp.main DESC', (i['contract_id'],)).fetchall()
+                i['people'] = [r[1] for r in people]
+                i['people_ids'] = [r[0] for r in people]   # the names in the list open the tenant's page
     for i in items:
         if i['released_at'] is None:
             i['email_note'] = 'Draft: not sent to the tenant yet'
@@ -130,7 +141,7 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
         elif i['email_status'] == 'queued' and not configured:
             i['email_note'] = 'Waiting: email is not set up on this server yet'
         i.pop('tenant_email', None)
-    return {'items': items, 'ledger': ledger, 'payment_proofs': proofs, 'email_configured': configured, 'total': total, 'page': page, 'page_size': page_size, 'pages': max(1, -(-total // page_size))}
+    return {'items': items, 'tabs': tabs, 'ledger': ledger, 'payment_proofs': proofs, 'email_configured': configured, 'total': total, 'page': page, 'page_size': page_size, 'pages': max(1, -(-total // page_size))}
 
 
 @router.get('/api/periods/{period}')

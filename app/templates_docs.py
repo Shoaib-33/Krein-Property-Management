@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from .db import audit, now, transaction
 from .main import choice, date_field, euros, insert, integer, save_document, text_field
 from .portal_access import notify_tenant, share_document
@@ -85,7 +85,7 @@ def build_context(conn, company_id, contract_id, user):
         ctx['owner.name'] = owner['name']
     open_invoices = []
     today = local_today().isoformat()
-    for inv in conn.execute('SELECT id,due_date FROM invoices WHERE contract_id=? AND due_date<? AND released_at IS NOT NULL ORDER BY due_date', (contract_id, today)):
+    for inv in conn.execute('SELECT id,due_date FROM invoices WHERE contract_id=? AND due_date<? AND released_at IS NOT NULL ORDER BY due_date', (contract_id, late_cutoff())):
         balance = conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (inv['id'],)).fetchone()[0]
         if balance > 0:
             open_invoices.append((inv['due_date'], balance))

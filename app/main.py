@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .clock import local_today
+from .clock import local_today, late_cutoff, GRACE_DAYS
 from . import db, sla
 from .cbs import CBSDataError, cpi_annual_rate
 from .db import audit, connect, now, transaction
@@ -375,7 +375,7 @@ def process_overdue_invoices(company_id=None):
                     continue
                 due=date.fromisoformat(inv['due_date'])
                 age=(today-due).days
-                if age<1:
+                if age<=GRACE_DAYS:   # a few days for the transfer to arrive before anything is sent
                     continue
                 if not case:
                     case_id=insert(conn,'arrears_cases',{'company_id':company,'contract_id':inv['contract_id'],'invoice_id':inv['id'],'status':'open','created_at':now(),'updated_at':now()})
@@ -396,7 +396,7 @@ def process_overdue_invoices(company_id=None):
                     insert(conn,'arrears_events',{'company_id':company,'case_id':case['id'],'step':'follow_up_resumed','occurred_on':today.isoformat(),'note':'The 30-day support pause ended.','created_at':now()})
                 elif case['status']=='paused':
                     continue
-                if 1 <= age < 8:
+                if age < 8:
                     queue_reminder(conn, inv, 'overdue_friendly', inv['tenant_email'])
                 if age >= 8:
                     queue_reminder(conn, inv, 'overdue_followup', inv['tenant_email'])
@@ -582,7 +582,7 @@ def all_data(company_id: int, user=Depends(current_user)):
         landlord = role == 'landlord'
         if landlord:
             role = 'manager'   # built like a manager's view and then cut down to his own records (app/scope.py)
-        result = {'role': role, 'today': local_today().isoformat()}
+        result = {'role': role, 'today': local_today().isoformat(), 'late_from': late_cutoff()}
         operational = ['properties', 'tenants', 'contracts', 'repairs', 'tasks', 'communications', 'inspections']
         financial = ['rent_versions', 'deposit_events', 'cost_lines', 'settlements', 'rent_proposals', 'valuations', 'rules']
         if role == 'inspector':

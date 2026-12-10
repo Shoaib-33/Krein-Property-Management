@@ -46,7 +46,7 @@
       const mainOf = i => contract(i.contract_id).tenant_id === t.id;
       const pays = rows('ledger').filter(l => l.kind === 'payment' && inv.some(i => i.id === l.invoice_id && (!own[inv.indexOf(i)] || l.payer_tenant_id === t.id || (!l.payer_tenant_id && mainOf(i)))))
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-      const late = inv.some((i, k) => (own[k] ? own[k].open : balance(i)) > 0 && i.due_date < today_);
+      const late = inv.some((i, k) => (own[k] ? own[k].open : balance(i)) > 0 && i.due_date < lateFrom());
       const household = split ? {billed: inv.reduce((s, i) => s + i.total_cents, 0), open: inv.reduce((s, i) => s + Math.max(0, balance(i)), 0), others: inv.flatMap(i => (sharesOf(i) || []).filter(x => x.tenant.id !== t.id && x.paid < x.share).map(x => x.tenant.name))} : null;
       const status = !inv.length ? 'Not invoiced' : open <= 0 ? 'Paid' : late ? 'Overdue' : open < billed ? 'Partly paid' : 'Open';
       return {t, cs, inv, billed, open, pays, status, household, movedIn: cs.some(c => inPeriod(key, c.start_date)), movingOut: cs.some(c => c.end_date && inPeriod(key, c.end_date))};
@@ -139,7 +139,7 @@
     }
     return out.length ? `<div class="tf-trail">${out.join('')}</div>` : '<span class="muted">Nothing yet</span>';
   }
-  const invStatusOf = i => !i.released_at ? ['Draft', 'gray'] : i.balance_cents <= 0 ? ['Paid', 'green'] : i.balance_cents < i.total_cents ? ['Partly paid', 'amber'] : i.due_date < today() ? ['Overdue', 'red'] : ['Open', 'blue'];
+  const invStatusOf = i => !i.released_at ? ['Draft', 'gray'] : i.balance_cents <= 0 ? ['Paid', 'green'] : i.balance_cents < i.total_cents ? ['Partly paid', 'amber'] : i.due_date < lateFrom() ? ['Overdue', 'red'] : ['Open', 'blue'];
 
   function filePage() {
     const back = `<button type="button" class="button small" data-tenant-back>← All tenants</button>`;
