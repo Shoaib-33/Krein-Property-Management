@@ -71,7 +71,8 @@ def apply_window(conn, company_id, result, only_contracts=None):
                           {BALANCE} AS bal,
                           (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note') AS credit,
                           (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind IN ('payment','reversal')) AS paid_in
-                   FROM invoices i WHERE i.company_id=? AND (? IS NULL OR i.contract_id IN (SELECT value FROM json_each(?))))
+                   FROM invoices i WHERE i.company_id=? AND i.released_at IS NOT NULL   -- a draft was never sent: not billed, not open
+                     AND (? IS NULL OR i.contract_id IN (SELECT value FROM json_each(?))))
         SELECT period, COUNT(*) AS invoices, SUM(total_cents+credit) AS billed, -SUM(paid_in) AS collected, SUM(CASE WHEN bal<=0 THEN 1 ELSE 0 END) AS paid
         FROM b GROUP BY period ORDER BY period''', (company_id, limit, limit))
 

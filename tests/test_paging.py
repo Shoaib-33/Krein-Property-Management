@@ -60,6 +60,11 @@ class PagingTests(unittest.TestCase):
         self.assertEqual(stats[period_back(8)]['invoices'], stats[period_back(8)]['paid'])
         self.assertEqual(stats[period_back(8)]['billed'], stats[period_back(8)]['collected'])
         self.assertEqual(stats[period_back(6)]['paid'], 0)
+        with db.transaction() as conn:   # drafts were never sent: not billed and not open
+            conn.execute('UPDATE invoices SET released_at=NULL WHERE period=?', (period_back(6),))
+        stats = {m['period']: m for m in self.client.get('/api/data?company_id=1').json()['monthly_stats']}
+        self.assertNotIn(period_back(6), stats)
+        self.assertIn(period_back(5), stats)
         self.assertEqual(data['invoice_window']['total'], len(self.client.get('/api/invoices?company_id=1&page_size=200').json()['items']) + 0 if data['invoice_window']['total'] <= 200 else data['invoice_window']['total'])
 
     def test_status_tabs_and_grace_days_before_overdue(self):
