@@ -778,3 +778,15 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .rb-amt{width:96px}.rb-iban{width:190px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
 .rb-paid{display:flex;flex-wrap:wrap;gap:5px;min-width:250px}.rb-paid input[type=month]{width:130px}.rb-paid input[type=date]{width:136px}
 .np-panel{margin-bottom:22px}.np-h{padding:10px 23px 8px;font-size:13px;display:flex;gap:8px;align-items:center}.np-h span{font-size:11px;background:#fbe4e1;color:var(--red,#bc534b);border-radius:999px;padding:1px 8px}
+/* bank page: next steps card, not-paid list pages */
+.bank-next{padding:6px 0 4px}.bank-next-h{font-size:13px;padding:12px 20px 6px;color:var(--ink)}
+.bank-next-row{display:flex;align-items:center;gap:14px;padding:11px 20px;border-top:1px solid #eef1ed}.bank-next-row:first-of-type{border-top:0}
+.bank-next-dot{width:9px;height:9px;border-radius:50%;flex:none;background:#5d82a6}.bank-next-dot.green{background:var(--green)}.bank-next-dot.amber{background:#d29a2f}
+.bank-next-copy{flex:1;min-width:0}.bank-next-copy strong{display:block;font-size:13px;color:var(--ink);font-weight:650}.bank-next-copy small{display:block;font-size:12px;color:var(--muted);margin-top:2px;line-height:1.5}
+.bank-next-row .button{flex:none}
+.np-scroll{max-height:440px;overflow:auto;border-bottom:1px solid #eef1ed}.np-scroll th{position:sticky;top:0;z-index:1}
+.np-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 23px 14px;font-size:12px}
+.np-pgs{display:flex;gap:4px;align-items:center}.np-gap{padding:0 4px;color:var(--muted)}
+.np-pg{min-width:30px;height:30px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12px;color:var(--ink);padding:0 8px}
+.np-pg:hover:not(:disabled){border-color:#bdcdc3;background:#f0f5f1}.np-pg.on,.np-pg.on:hover:not(:disabled){background:var(--green);border-color:var(--green);color:#fff;font-weight:650}.np-pg:disabled{opacity:.4;cursor:default}
+@media(max-width:700px){.bank-next-row{flex-wrap:wrap}.bank-next-row .button{margin-left:23px}}

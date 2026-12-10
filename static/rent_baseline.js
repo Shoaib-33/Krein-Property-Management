@@ -19,7 +19,8 @@
   }
 
   // ---------- not paid: the rent of a month past the grace days without (enough) payment ----------
-  const np = {data: null, company: null, period: '', busy: false};
+  const np = {data: null, company: null, period: '', busy: false, page: {}};
+  const NP_PAGE = 10;
   async function loadNotPaid() {
     np.company = state.company; np.busy = true;
     try { np.data = await api(`/api/bank/not-paid?company_id=${state.company}${np.period ? '&period=' + np.period : ''}`); } catch (err) { np.data = {error: err.message}; }
@@ -34,17 +35,36 @@
     const n = d.unpaid.length + d.partly.length;
     const line = (x, open) => [`<button type="button" class="pg-link" data-action="property-detail" data-id="${x.property_id}">${e(x.property_name)}</button><small>${e(x.tenant_name)}</small>`,
       `${e(x.number)}<small>${e(dateLabel(x.due_date))}</small>`, money(x.total_cents), `<strong class="${open > 0 ? 'late-text' : ''}">${money(Math.abs(open))}</strong>`];
-    const body = (list, label) => list.length ? `<h3 class="np-h">${e(label)} <span>${list.length}</span></h3>` + table(['Home', 'Invoice', 'Rent', label === 'Paid too much' ? 'Too much' : 'Open'], list.map(x => line(x, x.balance_cents))) : '';
+    const body = (list, label, key) => {
+      if (!list.length) return '';
+      const pages = Math.ceil(list.length / NP_PAGE), at = Math.min(np.page[key] || 1, pages);
+      const shown = list.slice((at - 1) * NP_PAGE, at * NP_PAGE);
+      const go = (pg, txt, cls = '') => `<button type="button" class="np-pg ${cls}" data-np-page="${key}:${pg}" ${pg < 1 || pg > pages ? 'disabled' : ''}>${txt}</button>`;
+      const nums = Array.from({length: pages}, (_, i) => i + 1).filter(i => pages <= 7 || i === 1 || i === pages || Math.abs(i - at) <= 1);
+      const pager = pages > 1 ? `<div class="np-pager"><span class="muted">${e(`Rows ${(at - 1) * NP_PAGE + 1}–${(at - 1) * NP_PAGE + shown.length} of ${list.length}`)}</span><span class="np-pgs">${go(at - 1, '‹')}`
+        + nums.map((i, k) => (k && i - nums[k - 1] > 1 ? '<span class="np-gap">…</span>' : '') + go(i, i, i === at ? 'on' : '')).join('') + `${go(at + 1, '›')}</span></div>` : '';
+      return `<h3 class="np-h">${e(label)} <span>${list.length}</span></h3><div class="np-scroll">`
+        + table(['Home', 'Invoice', 'Rent', label === 'Paid too much' ? 'Too much' : 'Open'], shown.map(x => line(x, x.balance_cents))) + `</div>${pager}`;
+    };
     return `<section class="panel np-panel"><div class="panel-header"><div><h2>Not paid yet</h2>
       <p>${e(`Rent past the grace days without (enough) payment, after the bank statements you imported. ${n} home(s) to follow up.`)}</p></div>
       <label class="pg-f">Month <input type="month" data-np-period value="${e(d.period)}"></label></div>
       ${d.invoices ? '' : `<div class="panel-body"><p class="muted">${e('No invoices sent for this month yet.')}</p></div>`}
-      ${body(d.unpaid, 'Nothing paid')}${body(d.partly, 'Partly paid')}${body(d.too_much, 'Paid too much')}
+      ${body(d.unpaid, 'Nothing paid', 'unpaid')}${body(d.partly, 'Partly paid', 'partly')}${body(d.too_much, 'Paid too much', 'too_much')}
       ${d.invoices && !n && !d.too_much.length ? `<div class="panel-body"><p class="muted">${e('Everything of this month is paid, or still within the grace days.')}</p></div>` : ''}</section>`;
   }
   document.addEventListener('change', ev => {
     const s = ev.target.closest && ev.target.closest('[data-np-period]');
-    if (s) { np.period = s.value; loadNotPaid(); }
+    if (s) { np.period = s.value; np.page = {}; loadNotPaid(); }
+  });
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest && ev.target.closest('[data-np-page]');
+    if (!b || b.disabled) return;
+    const [key, pg] = b.dataset.npPage.split(':');
+    np.page[key] = +pg;
+    const top = b.closest('.np-panel')?.getBoundingClientRect().top;
+    render();
+    if (top < 0) document.querySelector('.np-panel')?.scrollIntoView({block: 'start'});
   });
 
   function panelHtml() {
