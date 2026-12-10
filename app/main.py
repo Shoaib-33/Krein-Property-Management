@@ -602,7 +602,7 @@ def all_data(company_id: int, user=Depends(current_user)):
                 else:
                     result[table] = []
             result['communications'] = []
-            result['documents'] = [dict(r) for r in conn.execute(f'SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND d.contract_id IN ({contract_marks}) AND d.kind NOT IN ("payment proof","supplier invoice","deposit evidence") ORDER BY d.id DESC', (company_id, *contract_ids))] if contract_ids else []
+            result['documents'] = [dict(r) for r in conn.execute(f'SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND d.contract_id IN ({contract_marks}) AND d.kind NOT IN ("payment proof","supplier invoice","deposit evidence","Inspection photo") ORDER BY d.id DESC', (company_id, *contract_ids))] if contract_ids else []
         from . import history
         since = history.cutoff()
         result['history_from'] = since
@@ -618,7 +618,7 @@ def all_data(company_id: int, user=Depends(current_user)):
                 FROM service_charge_groups g JOIN service_charge_group_units u ON u.group_id=g.id JOIN properties p ON p.id=u.property_id
                 WHERE g.company_id=? GROUP BY g.id ORDER BY g.id DESC''', (company_id,))]
         if role != 'inspector':
-            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
+            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND d.kind<>"Inspection photo" AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
         if role in ('admin','manager','finance'):
             result['arrears_cases']=[{**dict(r),'balance_cents':invoice_balance(conn,r['invoice_id'])} for r in conn.execute('SELECT a.*,i.number invoice_number,i.due_date,t.name tenant_name,p.name property_name FROM arrears_cases a JOIN invoices i ON i.id=a.invoice_id JOIN contracts c ON c.id=a.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id WHERE a.company_id=? ORDER BY a.updated_at DESC',(company_id,))]
             result['arrears_events']=[dict(r) for r in conn.execute('SELECT e.*,u.name actor_name FROM arrears_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.company_id=? ORDER BY e.id DESC',(company_id,))]
@@ -819,7 +819,7 @@ def create_record(kind: str, data: dict, user=Depends(current_user)):
                 from .portal_access import PRIVATE_KINDS
                 if doc['kind'].strip().casefold() in PRIVATE_KINDS:
                     raise HTTPException(422, 'This document category is private and cannot be an inspection report.')
-            values.update({'contract_id': integer(data, 'contract_id'), 'kind': choice(data, 'kind', ('Move-in','Move-out','Periodic','Repair')), 'inspected_on': date_field(data, 'inspected_on'), 'findings': text_field(data, 'findings'), 'document_id': doc_id, 'created_by': user['id']})
+            values.update({'contract_id': integer(data, 'contract_id'), 'kind': choice(data, 'kind', ('Move-in','Move-out','Periodic','Repair')), 'inspected_on': date_field(data, 'inspected_on'), 'findings': str(data.get('findings') or '').strip()[:5000], 'document_id': doc_id, 'created_by': user['id']})
         elif kind == 'valuations':
             linked(conn, 'properties', integer(data, 'property_id'), company_id)
             linked(conn, 'documents', integer(data, 'document_id'), company_id)
@@ -1657,6 +1657,9 @@ def finalize_inspection(inspection_id: int, data: dict, user=Depends(current_use
         row = record(conn, 'inspections', inspection_id, user, ('inspector','property','finance','manager','landlord'))
         if row['status'] != 'draft':
             raise HTTPException(409, 'This inspection is already frozen.')
+        if row.get('report'):   # the structured report: its PDF becomes the report document (app/inspection_report.py)
+            from .inspection_report import finalize_report
+            row['document_id'] = finalize_report(conn, row, user, {**data, 'signature_name': name})
         if not row['document_id']:
             raise HTTPException(422, 'Create an inspection with its signed report attached before finalizing.')
         conn.execute('UPDATE inspections SET status="final",signature_name=? WHERE id=?', (name, inspection_id))
@@ -2231,6 +2234,8 @@ app.include_router(access_router)
 from .developer import router as developer_router
 app.include_router(developer_router)
 app.include_router(co_tenants_router)
+from .inspection_report import router as inspection_report_router
+app.include_router(inspection_report_router)
 app.include_router(contractor_agreements_router)
 app.include_router(portal_router)
 app.include_router(sla_router)

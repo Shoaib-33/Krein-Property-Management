@@ -666,6 +666,12 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+V69 = '''
+ALTER TABLE inspections ADD COLUMN report TEXT;
+ALTER TABLE documents ADD COLUMN inspection_id INTEGER REFERENCES inspections(id);
+CREATE INDEX documents_inspection ON documents(inspection_id)
+'''
+
 V68 = '''
 ALTER TABLE documents ADD COLUMN job_id INTEGER REFERENCES maintenance_jobs(id);
 CREATE INDEX documents_job ON documents(job_id);
@@ -1229,6 +1235,11 @@ ALTER TABLE documents ADD COLUMN job_id BIGINT REFERENCES maintenance_jobs(id);
 CREATE INDEX documents_job ON documents(job_id);
 UPDATE documents SET job_id=(SELECT MIN(j.id) FROM maintenance_jobs j WHERE j.invoice_document_id=documents.id) WHERE id IN (SELECT invoice_document_id FROM maintenance_jobs WHERE invoice_document_id IS NOT NULL);
 ''',
+    69: '''
+ALTER TABLE inspections ADD COLUMN report TEXT;
+ALTER TABLE documents ADD COLUMN inspection_id BIGINT REFERENCES inspections(id);
+CREATE INDEX documents_inspection ON documents(inspection_id);
+''',
 }
 
 
@@ -1727,6 +1738,11 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (68, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=69').fetchone():
+            for statement in V69.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (69, now()))
         conn.commit()
     except Exception:
         conn.rollback()

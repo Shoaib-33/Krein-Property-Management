@@ -153,7 +153,7 @@
     return cards + costPanel(costs, 'Costs of this home', 'Maintenance, VvE contribution, insurance, taxes and other costs, including VAT, and who pays them.', false, pid);
   }
 
-  window.kreinWork = {openWork, technical, finance, loaded: () => loaded, data: () => data, every, filter: t => { ui.type = t; }};
+  window.kreinWork = {openWork, technical, finance, newJob, loaded: () => loaded, data: () => data, every, filter: t => { ui.type = t; }};
 
   // ---- forms ----
   const jobFields = (j, pid) => [
