@@ -129,7 +129,7 @@
     const hist = [
       ...jobs.filter(j => j.status === 'done').map(j => ({d: j.completed_on, ic: 'wrench', title: j.title, sub: [j.contractor_name, j.final_cents ? eur(j.final_cents) : '', j.completion_note].filter(Boolean).join(' · '), tag: 'Work order'})),
       ...rows('repairs').filter(r => cids.has(r.contract_id)).map(r => ({d: String(r.completed_at || r.reported_on || '').slice(0, 10), ic: 'message', title: r.title,
-        sub: [r.category, r.completed_at ? 'done' : r.status, r.assigned_to, r.completion_note, (n => n ? `${n} ${n === 1 ? 'file' : 'files'}` : '')(new Set([...rows('repair_updates').filter(u => u.repair_id === r.id && u.document_id).map(u => u.document_id), ...(r.completion_document_id ? [r.completion_document_id] : [])]).size)].filter(Boolean).join(' · '), tag: 'Tenant report',
+        sub: [r.category, r.completed_at ? 'done' : r.status, r.assigned_to, r.completion_note, (n => n ? `Files: ${n}` : '')(new Set([...rows('repair_updates').filter(u => u.repair_id === r.id && u.document_id).map(u => u.document_id), ...(r.completion_document_id ? [r.completion_document_id] : [])]).size)].filter(Boolean).join(' · '), tag: 'Tenant report',
         act: `<button type="button" class="button small" data-action="repair-detail" data-id="${r.id}">Open</button>`})),
       ...rows('inspections').filter(x => cids.has(x.contract_id)).map(x => ({d: x.inspected_on, ic: 'clipboard', title: `${x.kind} inspection`, sub: x.status, tag: 'Inspection'})),
     ].filter(h => h.d).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 40);

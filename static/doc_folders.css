@@ -18,3 +18,4 @@
 .df-picked{display:flex;align-items:center;gap:8px;margin-top:12px;padding:8px 12px;border-radius:8px;background:#eef4ee}
 .df-check{width:16px;height:16px;vertical-align:middle}
 .df-grip{cursor:grab;color:var(--muted);margin-left:6px;user-select:none;font-size:12px;letter-spacing:-2px}
+@media(max-width:650px){.df{padding:12px 12px 0}.df-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.df-tile{padding:9px 10px}.df-tile svg{width:18px;height:18px}.df-open h3{font-size:15px}.df-acts{margin-left:0}}

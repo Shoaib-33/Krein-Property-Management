@@ -24,7 +24,7 @@
   const visit = r => r.appointment_at || (liveJob(r) || {}).scheduled_for || '';
   const updates = r => rows('repair_updates').filter(u => u.repair_id === r.id);
   const fileIds = r => [...new Set([...updates(r).filter(u => u.document_id).map(u => u.document_id), ...(r.completion_document_id ? [r.completion_document_id] : [])])];
-  const notes = r => updates(r).filter(u => !String(u.message || '').startsWith('Status: '));
+  const notes = r => updates(r).filter(u => !u.tenant_visible);   // the internal notes: only the team sees them
   const homeName = r => (propertyFor(r.contract_id) || {}).name || '';
   const NEXT = {new: ['planned', 'Appointment made'], planned: ['work', 'Start the work'], work: ['done', 'Mark done']};
 
@@ -37,8 +37,8 @@
     const meta = [
       appt ? `<span class="rb-meta">${icon('calendar')}${e(when(appt))}</span>` : '',
       person ? `<span class="rb-meta">${icon('wrench')}${e(person)}</span>` : '',
-      nNotes ? `<span class="rb-meta">${icon('message')}${nNotes} note${nNotes === 1 ? '' : 's'}</span>` : '',
-      nFiles ? `<span class="rb-meta">${icon('file')}${nFiles} file${nFiles === 1 ? '' : 's'}</span>` : '',
+      nNotes ? `<span class="rb-meta">${icon('message')}Internal notes: ${nNotes}</span>` : '',
+      nFiles ? `<span class="rb-meta">${icon('file')}Files: ${nFiles}</span>` : '',
     ].join('');
     const foot = asked
       ? `<span class="badge amber">Waiting for your approval</span><span>${actionBtn('Decline', 'repair-decline', r.id)}${actionBtn('Approve', 'repair-approve', r.id, 'primary')}</span>`
