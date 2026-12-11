@@ -1,0 +1,18 @@
+/* the repair board (static/repair_board.js): four columns New, Appointment made, Work in progress, Finished */
+.rb .status-board{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+.rb-col{transition:background .15s,outline-color .15s;outline:2px dashed transparent;outline-offset:-2px}
+.rb-col.rb-over{background:#e3eefb;outline-color:#6b9bd8}
+.rb-sub{font-size:11px;color:var(--muted);margin:-8px 0 12px}
+.rb-card[draggable="true"]{cursor:grab}
+.rb-card.rb-dragging{opacity:.45}
+.rb-card.rb-late{border-left:3px solid #d9534f}
+.rb-metas{display:flex;flex-wrap:wrap;gap:6px 10px;margin:-4px 0 12px}
+.rb-meta{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.rb-meta svg{width:13px;height:13px}
+.rb-card .repair-card-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-card .repair-card-footer>span{display:flex;gap:6px;flex-wrap:wrap}
+.rb-empty{font-size:12px}
+.rb-facts{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13px}
+.rb-facts p{margin:0 0 6px}
+@media(max-width:1180px){.rb .status-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.rb .status-board{grid-template-columns:1fr}}

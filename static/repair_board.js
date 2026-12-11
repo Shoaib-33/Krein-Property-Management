@@ -1,0 +1,149 @@
+'use strict';
+/* The repair board (Tickets > Repair board): the tenant repair requests in four steps, as the office works them:
+   New -> Appointment made -> Work in progress -> Finished. A card moves by dragging it to another column or with its
+   "next step" button. Appointment made asks for the date (and who goes); Done asks for the report and a photo of the
+   finished work, as before. Each repair keeps its internal notes and files; finished repairs stay in the home's
+   Maintenance history (Technical tab). */
+(() => {
+  if (typeof repairsPage !== 'function') return;
+  const OPEN_STATES = ['requested', 'received', 'triaged', 'reopened'];
+  const COLS = [
+    ['new', 'New', 'New requests, not planned yet', OPEN_STATES],
+    ['planned', 'Appointment made', 'An appointment is made with the tenant or contractor', ['planned']],
+    ['work', 'Work in progress', 'The work is being done', ['in progress', 'waiting']],
+    ['done', 'Finished', 'Finished in the last 30 days', ['done', 'closed']],
+  ];
+  const colOf = r => (COLS.find(c => c[3].includes(r.status)) || [null])[0];
+  const canMove = () => ['admin', 'manager', 'property', 'landlord'].includes(company().role);
+  const day = v => v ? dateLabel(String(v).slice(0, 10)) : '';
+  const when = v => v ? day(v) + (String(v).length > 10 ? ' ' + String(v).slice(11, 16) : '') : '';
+  const addDays = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA'); };
+  const todayS = () => state.data.today || today();
+  const liveJob = r => rows('work_orders').filter(w => w.repair_id === r.id && !['completed', 'closed', 'cancelled', 'declined'].includes(w.status)).sort((a, b) => b.id - a.id)[0];
+  const who = r => { const w = liveJob(r); return w ? (byId('contractors', w.contractor_id) || {}).name || '' : r.assigned_to || ''; };
+  const visit = r => r.appointment_at || (liveJob(r) || {}).scheduled_for || '';
+  const updates = r => rows('repair_updates').filter(u => u.repair_id === r.id);
+  const fileIds = r => [...new Set([...updates(r).filter(u => u.document_id).map(u => u.document_id), ...(r.completion_document_id ? [r.completion_document_id] : [])])];
+  const notes = r => updates(r).filter(u => !String(u.message || '').startsWith('Status: '));
+  const homeName = r => (propertyFor(r.contract_id) || {}).name || '';
+  const NEXT = {new: ['planned', 'Appointment made'], planned: ['work', 'Start the work'], work: ['done', 'Mark done']};
+
+  function card(r, col) {
+    const asked = r.status === 'requested';
+    const late = !['done', 'closed'].includes(r.status) && !asked && r.due_date && r.due_date < todayS();
+    const nNotes = notes(r).length, nFiles = fileIds(r).length;
+    const person = who(r), appt = visit(r);
+    const next = NEXT[col];
+    const meta = [
+      appt ? `<span class="rb-meta">${icon('calendar')}${e(when(appt))}</span>` : '',
+      person ? `<span class="rb-meta">${icon('wrench')}${e(person)}</span>` : '',
+      nNotes ? `<span class="rb-meta">${icon('message')}${nNotes} note${nNotes === 1 ? '' : 's'}</span>` : '',
+      nFiles ? `<span class="rb-meta">${icon('file')}${nFiles} file${nFiles === 1 ? '' : 's'}</span>` : '',
+    ].join('');
+    const foot = asked
+      ? `<span class="badge amber">Waiting for your approval</span><span>${actionBtn('Decline', 'repair-decline', r.id)}${actionBtn('Approve', 'repair-approve', r.id, 'primary')}</span>`
+      : `<small class="${late ? 'late-text' : ''}">${col === 'done' ? 'Finished on ' + e(day(r.completed_at || r.reported_on)) : r.due_date ? 'Resolve by ' + e(day(r.due_date)) : ''}</small><span>${actionBtn('Open', 'repair-detail', r.id)}${next && canMove() ? `<button type="button" class="button small primary" data-rb-move="${next[0]}" data-id="${r.id}">${e(next[1])} ${icon('arrow')}</button>` : ''}</span>`;
+    return `<article class="repair-card rb-card${late ? ' rb-late' : ''}" data-rb-card="${r.id}" ${!asked && canMove() ? 'draggable="true"' : ''}>
+      <div class="actions">${badge(r.urgency === 'Routine' ? 'Normal' : r.urgency, r.urgency === 'Emergency' ? 'red' : r.urgency === 'Urgent' ? 'amber' : 'gray')}${badge(r.category, 'gray')}${r.status === 'waiting' ? badge('waiting', 'amber') : ''}${r.status === 'reopened' ? badge('reopened', 'amber') : ''}</div>
+      <h3>${e(r.title)}</h3><p>${e(homeName(r))}<br>${e((tenantFor(r.contract_id) || {}).name || '')}</p>
+      ${meta ? `<div class="rb-metas">${meta}</div>` : ''}<div class="repair-card-footer">${foot}</div></article>`;
+  }
+
+  repairsPage = () => {
+    const since = addDays(todayS(), -30);
+    const all = rows('repairs').filter(r => r.review !== 'declined' && !['cancelled', 'declined'].includes(r.status));
+    const doneOld = all.filter(r => colOf(r) === 'done' && String(r.completed_at || r.reported_on || '').slice(0, 10) < since).length;
+    const order = (a, b) => (b.status === 'requested') - (a.status === 'requested') || String(visit(a) || a.due_date || '').localeCompare(String(visit(b) || b.due_date || ''));
+    const cols = COLS.map(([k, title, sub]) => {
+      let list = all.filter(r => colOf(r) === k);
+      if (k === 'done') list = list.filter(r => String(r.completed_at || r.reported_on || '').slice(0, 10) >= since).sort((a, b) => String(b.completed_at || '').localeCompare(String(a.completed_at || '')));
+      else list = list.sort(order);   // requests to approve first, then the earliest appointment or deadline
+      const asked = k === 'new' ? list.filter(r => r.status === 'requested').length : 0;
+      return `<section class="board-column rb-col" data-rb-col="${k}"><h3>${e(title)}<span class="muted">${list.length}</span></h3><p class="rb-sub">${e(sub)}</p>${asked ? `<p class="rb-sub"><strong>To approve: ${asked}</strong></p>` : ''}
+        ${list.map(r => card(r, k)).join('') || '<p class="subtitle rb-empty">Nothing here.</p>'}
+        ${k === 'done' && doneOld ? `<p class="rb-sub">Older finished repairs (${doneOld}) are in the Maintenance history of each home (Technical tab).</p>` : ''}</section>`;
+    }).join('');
+    return heading('Repair board', 'Every repair request from New to Finished. Drag a card to the next column, or use its button.', button('New repair request', 'form', 'data-kind="repairs"', 'primary'), 'MAINTENANCE')
+      + `<div class="rb"><div class="status-board">${cols}</div></div>`;
+  };
+
+  // ---- moving a card ----
+  async function setStatus(id, body, msg) {
+    await api(`/api/repairs/${id}/status`, {method: 'POST', body});
+    await refresh(); toast(msg);
+  }
+  function move(id, to) {
+    const r = byId('repairs', id); if (!r || r.status === 'requested') return;
+    const from = colOf(r); if (from === to) return;
+    if (to === 'done') return showRepairStatus(id, 'done');
+    if (to === 'work') return setStatus(id, {status: 'in progress'}, 'Moved to Work in progress.').catch(err => toast(err.message));
+    if (to === 'new') return setStatus(id, {status: from === 'done' ? 'reopened' : 'received'}, from === 'done' ? 'Reopened: the repair is back under New.' : 'Moved back to New.').catch(err => toast(err.message));
+    if (to === 'planned') {
+      const a = String(visit(r) || '');
+      formModal('Appointment made', [
+        ['date', 'Date of the appointment', 'date', {value: a.slice(0, 10)}],
+        ['time', 'Time (optional)', 'time', {value: a.slice(11, 16), required: false}],
+        ['assigned_to', 'Who goes there (team member or contractor)', 'text', {value: who(r), required: false, wide: true, hint: 'To send the job to a contractor in Pandt, open the repair and use Assign contractor.'}],
+        ['note', 'Internal note (optional)', 'textarea', {wide: true, required: false, hint: 'Only your team sees this note.'}],
+      ], async data => {
+        await api(`/api/repairs/${id}/status`, {method: 'POST', body: {status: 'planned', appointment_at: data.date + (data.time ? 'T' + data.time : ''), assigned_to: data.assigned_to || ''}});
+        if (String(data.note || '').trim()) await api(`/api/repairs/${id}/update`, {method: 'POST', body: {message: data.note, tenant_visible: false}});
+      }, {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}. The appointment shows on the card and in the calendar.`, submit: 'Save appointment', success: 'Moved to Appointment made.'});
+    }
+  }
+
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-rb-move]');
+    if (b) { ev.preventDefault(); move(Number(b.dataset.id), b.dataset.rbMove); return; }
+    const n = ev.target.closest('[data-rb-note]');
+    if (n) { ev.preventDefault(); noteForm(Number(n.dataset.rbNote)); }
+  });
+  let dragged = null;
+  document.addEventListener('dragstart', ev => {
+    const c = ev.target.closest && ev.target.closest('[data-rb-card][draggable="true"]');
+    if (!c) return;
+    dragged = Number(c.dataset.rbCard); c.classList.add('rb-dragging');
+    ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(dragged));
+  });
+  document.addEventListener('dragend', () => { dragged = null; document.querySelectorAll('.rb-dragging,.rb-over').forEach(x => x.classList.remove('rb-dragging', 'rb-over')); });
+  document.addEventListener('dragover', ev => {
+    const col = dragged != null && ev.target.closest && ev.target.closest('[data-rb-col]');
+    if (!col) return;
+    ev.preventDefault();
+    document.querySelectorAll('.rb-over').forEach(x => x !== col && x.classList.remove('rb-over'));
+    col.classList.add('rb-over');
+  });
+  document.addEventListener('drop', ev => {
+    const col = dragged != null && ev.target.closest && ev.target.closest('[data-rb-col]');
+    if (!col) return;
+    ev.preventDefault();
+    const id = dragged; dragged = null;
+    col.classList.remove('rb-over');
+    move(id, col.dataset.rbCol);
+  });
+
+  // ---- the repair window: appointment, files and an internal note ----
+  function noteForm(id) {
+    const r = byId('repairs', id); if (!r) return;
+    formModal('Internal note', [
+      ['message', 'Note', 'textarea', {wide: true, hint: 'For example who came by, what was done, what was agreed.'}],
+      ['evidence', 'File (optional): photo, invoice or report, max 10 MB', 'file', {wide: true, required: false}],
+    ], async (data, fd) => {
+      const doc = await repairEvidence(id, data, fd, 'Repair evidence');
+      return api(`/api/repairs/${id}/update`, {method: 'POST', body: {message: data.message, tenant_visible: false, document_id: doc}});
+    }, {intro: `<strong>${e(r.title)}</strong> · only your team sees this note. To inform the tenant, use Add progress note.`, submit: 'Save note', success: 'Note saved.'});
+  }
+  const baseShow = showRepair;
+  showRepair = id => {
+    baseShow(id);
+    const r = byId('repairs', id), body = document.querySelector('#modal .modal-body'), foot = body && body.querySelector('.modal-footer');
+    if (!r || !body || !foot) return;
+    const docs = fileIds(r).map(d => byId('documents', d)).filter(Boolean);
+    const col = COLS.find(c => c[0] === colOf(r));
+    const facts = `<div class="rb-facts"><p><strong>Step:</strong> <span>${e(col ? col[1] : r.status)}</span></p>${visit(r) ? `<p><strong>Appointment:</strong> <span>${e(when(visit(r)))}</span></p>` : ''}${who(r) ? `<p><strong>Who:</strong> <span>${e(who(r))}</span></p>` : ''}
+      ${docs.length ? `<p><strong>Files:</strong> ${docs.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${e(d.name)}</a>`).join(' · ')}</p>` : ''}
+      ${r.completion_note ? `<p><strong>What was done:</strong> ${e(r.completion_note)}</p>` : ''}</div>`;
+    foot.insertAdjacentHTML('beforebegin', facts);
+    if (r.status !== 'requested' && canMove()) foot.insertAdjacentHTML('afterbegin', `<button type="button" class="button small" data-rb-note="${id}">Internal note</button>`);
+  };
+})();

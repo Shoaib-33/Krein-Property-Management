@@ -1,6 +1,6 @@
 'use strict';
-const CACHE = 'krein-shell-v144';
-const SHELL = ['/', '/static/index.html', '/static/styles.css', '/static/portal.css', '/static/enhance.css', '/static/polish.css', '/static/invoices.css', '/static/signature.css', '/static/docedit.css', '/static/pdfview.css', '/static/team.css', '/static/theme.css', '/static/layout.css', '/static/inspections.css', '/static/favicon.svg'];
+const CACHE = 'krein-shell-v145';
+const SHELL = ['/', '/static/index.html', '/static/styles.css', '/static/portal.css', '/static/enhance.css', '/static/polish.css', '/static/invoices.css', '/static/signature.css', '/static/docedit.css', '/static/pdfview.css', '/static/team.css', '/static/theme.css', '/static/layout.css', '/static/inspections.css', '/static/repair_board.css', '/static/favicon.svg'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting()));

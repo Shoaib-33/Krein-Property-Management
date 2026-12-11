@@ -80,6 +80,10 @@ def events(conn, company_id, start: date, end: date, role='admin'):
     for r in q(f'''SELECT r.id,r.title,r.urgency,r.due_date,c.property_id,{prop} FROM repairs r JOIN contracts c ON c.id=r.contract_id JOIN properties p ON p.id=c.property_id
                    WHERE r.company_id=? AND {OPEN_REPAIR} AND r.due_date BETWEEN ? AND ?''', (company_id, a, b)):
         add(f"repair-{r['id']}", r['due_date'], 'repair', r['title'], r, repair_id=r['id'], note=r['urgency'])
+    # the appointment made for a repair on the repair board (Appointment made)
+    for r in q(f'''SELECT r.id,r.title,r.appointment_at,r.status,r.assigned_to,c.property_id,{prop} FROM repairs r JOIN contracts c ON c.id=r.contract_id JOIN properties p ON p.id=c.property_id
+                   WHERE r.company_id=? AND r.appointment_at IS NOT NULL AND substr(r.appointment_at,1,10) BETWEEN ? AND ? AND r.status NOT IN ('cancelled','declined')''', (company_id, a, b)):
+        add(f"repair-visit-{r['id']}", r['appointment_at'], 'appointment', r['title'], r, repair_id=r['id'], note=r['assigned_to'] or '', done=r['status'] in ('done', 'closed'))
     for w in q(f'''SELECT w.id,w.scheduled_for,w.scope,w.status,r.title,c.property_id,o.name contractor,{prop} FROM work_orders w JOIN repairs r ON r.id=w.repair_id
                    JOIN contracts c ON c.id=r.contract_id JOIN properties p ON p.id=c.property_id LEFT JOIN contractors o ON o.id=w.contractor_id
                    WHERE w.company_id=? AND w.scheduled_for IS NOT NULL AND substr(w.scheduled_for,1,10) BETWEEN ? AND ?

@@ -4,6 +4,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -114,6 +115,25 @@ class RepairReviewTests(unittest.TestCase):
         rep = self.repair(r.json()['id'])
         self.assertEqual((rep['status'], rep['review']), ('received', ''))
         self.assertEqual(self.manager.post(f"/api/repairs/{rep['id']}/review", json={'decision': 'approve'}).status_code, 409)
+
+    def test_appointment_on_the_board(self):
+        """The repair board: Appointment made saves the date (and who goes) on the repair, and it shows in the calendar."""
+        rid = self.report('Boiler makes noise')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        when = (date.today() + timedelta(days=3)).isoformat()
+        r = self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'planned', 'appointment_at': when + 'T09:30', 'assigned_to': 'Plumber Jansen'})
+        self.assertEqual(r.status_code, 200, r.text)
+        rep = self.repair(rid)
+        self.assertEqual((rep['status'], rep['appointment_at'], rep['assigned_to']), ('planned', when + 'T09:30', 'Plumber Jansen'))
+        events = self.manager.get(f'/api/calendar?company_id=1&start={date.today().isoformat()}&end={(date.today() + timedelta(days=10)).isoformat()}').json()['events']
+        visit = [x for x in events if x['key'] == f'repair-visit-{rid}']
+        self.assertEqual((visit[0]['date'], visit[0]['time'], visit[0]['type']), (when, '09:30', 'appointment'))
+        # a wrong date is refused; moving on keeps the appointment; an empty value clears it
+        self.assertEqual(self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'planned', 'appointment_at': 'tomorrow'}).status_code, 422)
+        self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'in progress'})
+        self.assertEqual(self.repair(rid)['appointment_at'], when + 'T09:30')
+        self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'planned', 'appointment_at': ''})
+        self.assertIsNone(self.repair(rid)['appointment_at'])
 
 
 if __name__ == '__main__':

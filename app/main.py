@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -1543,11 +1544,20 @@ def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
             linked(conn, 'documents', doc_id, row['company_id'])
             note = text_field(data, 'note')
         conn.execute('UPDATE repairs SET status=?,completion_note=?,completion_document_id=?,completed_at=? WHERE id=?', (status, note, doc_id, now() if doc_id else None, repair_id))
+        appointment = None
+        if 'appointment_at' in data:   # the repair board: the appointment made with the tenant or contractor (empty clears it)
+            appointment = str(data.get('appointment_at') or '').strip()[:16]
+            if appointment and not re.fullmatch(r'\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2})?', appointment):
+                raise HTTPException(422, 'Give the appointment as a date, with a time if you know it.')
+            appointment = appointment.replace(' ', 'T') or None
+            conn.execute('UPDATE repairs SET appointment_at=? WHERE id=?', (appointment, repair_id))
+        if 'assigned_to' in data:   # who goes there: a team member or a contractor, in plain words
+            conn.execute('UPDATE repairs SET assigned_to=? WHERE id=?', (str(data.get('assigned_to') or '').strip()[:120], repair_id))
         if status != 'received':
             sla.mark_responded(conn, repair_id)
         audit(conn, user['id'], row['company_id'], 'status_changed', 'repair', repair_id, {'from': row['status'], 'to': status, 'note': note})
         from .portal_access import notify_tenant, share_document
-        insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Status: ' + status + ('. ' + note if note else ''), 'document_id': doc_id, 'tenant_visible': 1, 'created_at': now()})
+        insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Status: ' + status + ('. Appointment ' + appointment.replace('T', ' ') if appointment else '') + ('. ' + note if note else ''), 'document_id': doc_id, 'tenant_visible': 1, 'created_at': now()})
         if doc_id:
             document = linked(conn, 'documents', doc_id, row['company_id'])
             if document['contract_id'] and document['contract_id'] != row['contract_id']:
