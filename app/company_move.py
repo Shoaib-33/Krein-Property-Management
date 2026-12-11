@@ -60,6 +60,9 @@ def move_home(property_id: int, data: dict, user=Depends(current_user)):
                                 'Contracts, invoices and money stay with the company they belong to.')
         names = dict(conn.execute('SELECT id,name FROM companies WHERE id IN (?,?)', (source, target)).fetchall())
         conn.execute('UPDATE properties SET company_id=?,portfolio_id=NULL,building_id=NULL WHERE id=?', (target, property_id))
+        # the home's own folders go along; its files in a company-wide folder come out of that folder
+        conn.execute('UPDATE documents SET folder_id=NULL WHERE property_id=? AND contract_id IS NULL AND folder_id IN (SELECT id FROM document_folders WHERE property_id IS NULL OR property_id<>?)', (property_id, property_id))
+        conn.execute('UPDATE document_folders SET company_id=? WHERE property_id=?', (target, property_id))
         conn.execute('UPDATE documents SET company_id=? WHERE property_id=? AND contract_id IS NULL', (target, property_id))
         for table in CARRIED:
             conn.execute(f'UPDATE {table} SET company_id=? WHERE property_id=?', (target, property_id))

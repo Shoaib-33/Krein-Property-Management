@@ -47,7 +47,7 @@ def property_file(property_id: int, user=Depends(current_user)):
                 FROM tenants t WHERE t.company_id=? AND t.archived_at IS NULL AND (t.home_property_id=? OR t.id IN (SELECT tenant_id FROM contract_people WHERE contract_id IN ({marks})))
                 ORDER BY has_active DESC, t.name''', (property_id, prop['company_id'], property_id, *cids))
         money_kinds = '' if role in ('admin', 'manager', 'finance', 'landlord') else "AND d.kind NOT IN ('payment proof','supplier invoice','deposit evidence') "
-        documents = rows(conn, f'''SELECT d.id,d.name,d.kind,d.contract_id,d.property_id,d.case_id,d.created_at,u.name added_by FROM documents d LEFT JOIN users u ON u.id=d.created_by
+        documents = rows(conn, f'''SELECT d.id,d.name,d.kind,d.contract_id,d.property_id,d.case_id,d.folder_id,d.created_at,u.name added_by FROM documents d LEFT JOIN users u ON u.id=d.created_by
                 WHERE d.company_id=? AND d.file_key<>'' AND (d.property_id=? OR d.contract_id IN ({marks})) {money_kinds}ORDER BY d.id DESC LIMIT 100''',
                          (prop['company_id'], property_id, *cids))
         if staff and prop.get('note_updated_by'):
@@ -122,7 +122,7 @@ def edit_details(property_id: int, data: dict, user=Depends(current_user)):
 
 
 @router.post('/api/properties/{property_id}/documents')
-async def upload_property_document(property_id: int, kind: str = Form('General'), file: UploadFile = File(...), user=Depends(current_user)):
+async def upload_property_document(property_id: int, kind: str = Form('General'), folder_id: str = Form(''), file: UploadFile = File(...), user=Depends(current_user)):
     """A document of the home itself (energy label, VvE papers, Huurcommissie letters…): it stays with the home when tenants change."""
     from .main import read_upload, save_document
     with connect() as conn:
@@ -134,6 +134,9 @@ async def upload_property_document(property_id: int, kind: str = Form('General')
             raise HTTPException(403, 'Only the finance team and managers file invoices.')
         doc_id = save_document(conn, prop['company_id'], None, user['id'], kind if kind in DOC_KINDS else 'General', upload)
         conn.execute('UPDATE documents SET property_id=? WHERE id=?', (property_id, doc_id))
+        if folder_id:   # straight into one of the office's own folders (app/doc_folders.py)
+            from .doc_folders import put_in_folder
+            put_in_folder(conn, prop['company_id'], folder_id, doc_id)
         audit(conn, user['id'], prop['company_id'], 'uploaded', 'document', doc_id, {'name': upload[3], 'property_id': property_id})
     return {'id': doc_id}
 

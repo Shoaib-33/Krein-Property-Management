@@ -122,7 +122,7 @@
         `${dateLabel(d.created_at)}<small>${(d.size || 0) >= 1048576 ? ((d.size || 0) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((d.size || 0) / 1024)) + ' KB'}</small>`,
         `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${['admin', 'manager', 'property'].includes(role) ? actionBtn('Remove', 'document-remove', d.id, 'danger small') : ''}</div>`];
     };
-    return H + `<section class="panel docs-panel">${list('all', docs, ['Document', 'Category', 'Home / tenant', 'Added', ''], cols, 'Upload rental agreements, invoices, energy labels, VvE papers and more.')}
+    return H + `<section class="panel docs-panel">${window.kreinDocs.list('all', docs, ['Document', 'Category', 'Home / tenant', 'Added', ''], cols, 'Upload rental agreements, invoices, energy labels, VvE papers and more.')}
       <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 10 MB each. Do not upload identity documents or citizen service numbers.</p></section>`;
   }
   const baseRender = renderPage;
@@ -134,8 +134,14 @@
     formModal('Upload document', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}],
       selectField('kind', 'Type', ['General']),
       selectField('property_id', 'Home (optional)', homes.map(p => [p.id, [p.address || p.name, p.city].filter(Boolean).join(', ')]), {optional: true, required: false, value: preset.property || ''}),
-      selectField('contract_id', 'Tenancy (optional)', contractOptions(), {optional: true, required: false})],
-    async (data, fd) => { fd.append('company_id', state.company); await api('/api/documents', {method: 'POST', body: fd}); },
+      selectField('contract_id', 'Tenancy (optional)', contractOptions(), {optional: true, required: false}),
+      ...(window.kreinFolders && window.kreinFolders.options().length ? [selectField('folder_id', 'Folder (optional)', [['', 'No folder'], ...window.kreinFolders.options()], {required: false, value: preset.folder || ''})] : [])],
+    async (data, fd) => {
+      fd.append('company_id', state.company);
+      const folder = data.folder_id ? byId('document_folders', Number(data.folder_id)) : null;   // a home's folder files the document on that home
+      if (folder && folder.property_id && !data.property_id && !data.contract_id) fd.set('property_id', folder.property_id);
+      await api('/api/documents', {method: 'POST', body: fd});
+    },
     {intro: 'Choose the file: the type is suggested from its name. A document of a tenancy is also listed with its home.', submit: 'Upload document'});
     enhanceForm();
   };

@@ -44,6 +44,7 @@ window.kreinCases = (() => {
   const open = id => { state.page = 'properties'; state.propertyView = Number(id); ui.id = Number(id); ui.file = null; ui.tab = 'overview'; render(); scrollTo(0, 0); load(); };
   showProperty = open;   // the old pop-up becomes this page
   window.kreinPropertyFile = () => ui.file;   // the open home's data, for responsibilities.js and keys.js
+  window.kreinPropertyReload = () => { ui.file = null; load(); };   // after a change made elsewhere (doc_folders.js)
 
   function page() {
     const back = `<div class="tf-back"><button type="button" class="button small" data-pf-back>← All properties</button></div>`;
@@ -458,7 +459,9 @@ window.kreinCases = (() => {
       const done = () => { ui.file = null; load(); };
       if (act === 'ctype') window.kreinIndex.chooseType(c, done); else window.kreinIndex.propose(c, done);
     } else if (act === 'upload') {
-      formModal('Upload a document for this home', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}], selectField('kind', 'Type', ui.file.doc_kinds || ['General'], {value: el.dataset.docKind || 'General'})],
+      const folders = window.kreinFolders ? window.kreinFolders.options(p.id) : [];
+      formModal('Upload a document for this home', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}], selectField('kind', 'Type', ui.file.doc_kinds || ['General'], {value: el.dataset.docKind || 'General'}),
+        ...(folders.length ? [selectField('folder_id', 'Folder (optional)', [['', 'No folder'], ...folders], {required: false, value: el.dataset.folder || ''})] : [])],
         async (data, fd) => { await api(`/api/properties/${p.id}/documents`, {method: 'POST', body: fd}); ui.file = null; load(); },
         {intro: 'The type is suggested from the file name. The document stays with this home, also when the tenant changes. Do not upload identity documents or citizen service numbers.', submit: 'Upload', success: 'Document uploaded.'});
       if (window.kreinDocs) window.kreinDocs.enhanceForm(ui.file.doc_kinds, el.dataset.docKind);

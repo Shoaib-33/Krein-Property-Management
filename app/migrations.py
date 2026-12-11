@@ -666,6 +666,16 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V76: document folders (app/doc_folders.py): folders the office makes and names itself, for the whole company or one home
+V76 = '''
+CREATE TABLE document_folders (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id), property_id INTEGER REFERENCES properties(id),
+ name TEXT NOT NULL, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL
+);
+ALTER TABLE documents ADD COLUMN folder_id INTEGER REFERENCES document_folders(id)
+'''
+
 # V75: the appointment of a repair on the repair board (Appointment made), a date with an optional time; it shows in the calendar
 V75 = '''
 ALTER TABLE repairs ADD COLUMN appointment_at TEXT
@@ -1292,6 +1302,14 @@ ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
     73: '''
 ALTER TABLE rent_baselines ADD COLUMN iban TEXT;
 ''',
+    76: '''
+CREATE TABLE document_folders (
+ id BIGSERIAL PRIMARY KEY,
+ company_id BIGINT NOT NULL REFERENCES companies(id), property_id BIGINT REFERENCES properties(id),
+ name TEXT NOT NULL, created_by BIGINT REFERENCES users(id), created_at TEXT NOT NULL
+);
+ALTER TABLE documents ADD COLUMN folder_id BIGINT REFERENCES document_folders(id);
+''',
     75: '''
 ALTER TABLE repairs ADD COLUMN appointment_at TEXT;
 ''',
@@ -1832,6 +1850,11 @@ def migrate(conn):
         if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=75').fetchone():
             conn.execute(V75.strip())
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (75, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=76').fetchone():
+            for statement in V76.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (76, now()))
         conn.commit()
     except Exception:
         conn.rollback()

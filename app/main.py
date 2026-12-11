@@ -604,7 +604,7 @@ def all_data(company_id: int, user=Depends(current_user)):
                 else:
                     result[table] = []
             result['communications'] = []
-            result['documents'] = [dict(r) for r in conn.execute(f'SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND d.contract_id IN ({contract_marks}) AND d.kind NOT IN ("payment proof","supplier invoice","deposit evidence","Inspection photo") ORDER BY d.id DESC', (company_id, *contract_ids))] if contract_ids else []
+            result['documents'] = [dict(r) for r in conn.execute(f'SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.folder_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND d.contract_id IN ({contract_marks}) AND d.kind NOT IN ("payment proof","supplier invoice","deposit evidence","Inspection photo") ORDER BY d.id DESC', (company_id, *contract_ids))] if contract_ids else []
         from . import history
         since = history.cutoff()
         result['history_from'] = since
@@ -619,8 +619,10 @@ def all_data(company_id: int, user=Depends(current_user)):
             result['service_charge_groups'] = [dict(r) for r in conn.execute('''SELECT g.*, GROUP_CONCAT(p.id || ':' || p.name || ':' || printf('%.4f',u.share_percent), '|') AS units
                 FROM service_charge_groups g JOIN service_charge_group_units u ON u.group_id=g.id JOIN properties p ON p.id=u.property_id
                 WHERE g.company_id=? GROUP BY g.id ORDER BY g.id DESC''', (company_id,))]
+        if role != 'inspector':   # the office's own document folders (app/doc_folders.py)
+            result['document_folders'] = [dict(r) for r in conn.execute('SELECT id,property_id,name,created_at FROM document_folders WHERE company_id=? ORDER BY lower(name)', (company_id,))]
         if role != 'inspector':
-            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND d.kind<>"Inspection photo" AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
+            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.folder_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND d.kind<>"Inspection photo" AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
         if role in ('admin','manager','finance'):
             result['arrears_cases']=[{**dict(r),'balance_cents':invoice_balance(conn,r['invoice_id'])} for r in conn.execute('SELECT a.*,i.number invoice_number,i.due_date,t.name tenant_name,p.name property_name FROM arrears_cases a JOIN invoices i ON i.id=a.invoice_id JOIN contracts c ON c.id=a.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id WHERE a.company_id=? ORDER BY a.updated_at DESC',(company_id,))]
             result['arrears_events']=[dict(r) for r in conn.execute('SELECT e.*,u.name actor_name FROM arrears_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.company_id=? ORDER BY e.id DESC',(company_id,))]
@@ -1257,7 +1259,7 @@ def save_document(conn, company, contract_id, user_id, kind, upload):
 
 
 @app.post('/api/documents')
-async def upload_document(company_id: int = Form(...), kind: str = Form('General'), contract_id: str = Form(''), property_id: str = Form(''), file: UploadFile = File(...), user=Depends(current_user)):
+async def upload_document(company_id: int = Form(...), kind: str = Form('General'), contract_id: str = Form(''), property_id: str = Form(''), folder_id: str = Form(''), file: UploadFile = File(...), user=Depends(current_user)):
     # Authorize before reading the attachment body into memory.
     with connect() as conn:
         authorize(conn, user, company_id, ('property', 'finance', 'manager', 'landlord'))
@@ -1274,6 +1276,9 @@ async def upload_document(company_id: int = Form(...), kind: str = Form('General
         doc_id = save_document(conn, company_id, cid, user['id'], kind[:80], upload)
         if pid:   # a document of the home itself: it stays with the home when tenants change
             conn.execute('UPDATE documents SET property_id=? WHERE id=?', (pid, doc_id))
+        if folder_id:   # straight into one of the office's own folders
+            from .doc_folders import put_in_folder
+            put_in_folder(conn, company_id, folder_id, doc_id)
         audit(conn, user['id'], company_id, 'uploaded', 'document', doc_id, {'name': upload[3]})
     return {'id': doc_id}
 
@@ -2234,6 +2239,8 @@ from .tenant_address import router as tenant_address_router
 app.include_router(tenant_address_router)
 from .nav_counts import router as nav_counts_router
 app.include_router(nav_counts_router)
+from .doc_folders import router as doc_folders_router
+app.include_router(doc_folders_router)
 from .password_reset import router as password_reset_router
 app.include_router(password_reset_router)
 from .contractor_agreements import router as contractor_agreements_router
