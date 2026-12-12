@@ -1,7 +1,7 @@
 """The calendar: every date the software already knows, in one list per company, linked to its home or case.
 
 Sources: case deadlines (Huurcommissie hearings included), rent invoices that are due, repair deadlines, contractor
-appointments, planned and recurring maintenance, inspections, contract end dates, rent increases (the reminder two
+appointments, planned and recurring maintenance, inspections, contract end dates (and a notice 3 months before), rent increases (the reminder two
 months before a contract's own 'may go up from' date), follow-up tasks and expiring energy labels.
 
 Also:
@@ -27,16 +27,17 @@ router = APIRouter()
 STAFF = ('admin', 'manager', 'property', 'finance')
 MONEY = ('admin', 'manager', 'finance')
 TEAM = ('admin', 'manager', 'property')          # who hears about deadlines that have no responsible person
+NOTICE_MONTHS = 3                                 # the notice before a contract ends
 OFFSETS = (7, 3, 1)                               # days before: the reminders
-REMIND = ('case', 'contract', 'indexation_letter', 'appointment', 'inspection', 'maintenance', 'energy_label')
+REMIND = ('case', 'contract', 'contract_notice', 'indexation_letter', 'appointment', 'inspection', 'maintenance', 'energy_label')
 OPEN_REPAIR = "r.status NOT IN ('done','closed','cancelled','declined')"
 LABEL = {'case': 'Case deadline', 'invoice': 'Rent due', 'repair': 'Repair deadline', 'appointment': 'Appointment',
          'maintenance': 'Planned maintenance', 'inspection': 'Inspection', 'contract': 'Contract ends',
-         'indexation_letter': 'Rent increase letter due', 'indexation': 'Rent increase starts', 'task': 'Task',
+         'contract_notice': 'Notice before a contract ends', 'indexation_letter': 'Rent increase letter due', 'indexation': 'Rent increase starts', 'task': 'Task',
          'energy_label': 'Energy label expires'}
 LABEL_NL = {'case': 'Deadline zaak', 'invoice': 'Huur te betalen', 'repair': 'Deadline reparatie', 'appointment': 'Afspraak',
             'maintenance': 'Gepland onderhoud', 'inspection': 'Inspectie', 'contract': 'Contract eindigt',
-            'indexation_letter': 'Huurverhogingsbrief versturen', 'indexation': 'Huurverhoging gaat in', 'task': 'Taak',
+            'contract_notice': 'Melding einde contract', 'indexation_letter': 'Huurverhogingsbrief versturen', 'indexation': 'Huurverhoging gaat in', 'task': 'Taak',
             'energy_label': 'Energielabel verloopt'}
 
 
@@ -104,6 +105,22 @@ def events(conn, company_id, start: date, end: date, role='admin'):
     for c in contracts:
         if c['end_date'] and a <= c['end_date'] <= b:
             add(f"contract-{c['id']}", c['end_date'], 'contract', 'Contract ends', c, contract_id=c['id'], title_nl='Contract eindigt')
+    # 3 months before a contract ends: time to give notice or extend, and to find the next tenant. Done once the home has a
+    # next contract starting after this one.
+    for c in contracts:
+        try:
+            notice = _shift(date.fromisoformat(c['end_date']), months=-NOTICE_MONTHS)
+        except (TypeError, ValueError):
+            continue
+        if not start <= notice <= end:
+            continue
+        nxt = conn.execute("SELECT 1 FROM contracts WHERE property_id=? AND id<>? AND start_date>? AND status<>'ended'", (c['property_id'], c['id'], c['end_date'])).fetchone()
+        if c['status'] == 'notice given':
+            title, title_nl = 'Home becomes vacant in 3 months: find a new tenant', 'Woning komt over 3 maanden vrij: zoek een nieuwe huurder'
+        else:
+            title, title_nl = 'Contract ends in 3 months: extend it or tell the tenant in time', 'Contract eindigt over 3 maanden: verlengen of de huurder op tijd laten weten'
+        add(f"contract-notice-{c['id']}", notice.isoformat(), 'contract_notice', title, c, contract_id=c['id'], done=bool(nxt), title_nl=title_nl,
+            note=f"Ends on {c['end_date']}")
     if role in STAFF:   # rent increase: only for contracts with their own 'may go up from' date; the reminder two months before, every year
         proposed = {(r['contract_id'], r['effective_from']) for r in q("SELECT contract_id,effective_from FROM rent_proposals WHERE status<>'rejected'")}
         for c in contracts:

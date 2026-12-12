@@ -88,6 +88,39 @@ class AgendaTests(unittest.TestCase):
         items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}', headers=h).json()['events']
         self.assertFalse([x for x in items if x['type'].startswith('indexation')])
 
+    def test_notice_three_months_before_a_contract_ends(self):
+        h = self.login('manager@krein.local')
+        notice = self.today + timedelta(days=2)
+        ends = agenda._shift(notice, months=3)
+        with db.transaction() as conn:
+            cid = conn.execute("SELECT id FROM contracts WHERE company_id=1 AND status='active' AND end_date IS NULL ORDER BY id LIMIT 1").fetchone()[0]
+            conn.execute('UPDATE contracts SET end_date=? WHERE id=?', (ends.isoformat(), cid))
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        mine = {x['type']: x for x in items if x.get('contract_id') == cid and x['type'].startswith('contract')}
+        self.assertEqual(mine['contract_notice']['date'], notice.isoformat())
+        self.assertEqual(mine['contract']['date'], ends.isoformat())
+        self.assertIn('extend it or tell the tenant', mine['contract_notice']['title'])
+        self.assertFalse(mine['contract_notice']['done'])
+        # the reminders 7, 3 and 1 days before the notice date, to the team
+        with db.transaction() as conn:
+            digest = agenda.reminders_for_company(conn, 1)
+        lines = [en for user in digest.values() for _, en in user]
+        self.assertTrue(any('Notice before a contract ends in 2 days' in x for x in lines), lines)
+        self.assertTrue(any('Melding einde contract over 2 dagen' in nl for user in digest.values() for nl, _ in user))
+        # the tenant gave notice: the home becomes vacant
+        with db.transaction() as conn:
+            conn.execute("UPDATE contracts SET status='notice given' WHERE id=?", (cid,))
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        x = next(x for x in items if x.get('contract_id') == cid and x['type'] == 'contract_notice')
+        self.assertIn('becomes vacant', x['title'])
+        # a next contract for the home: done
+        with db.transaction() as conn:
+            c = conn.execute('SELECT * FROM contracts WHERE id=?', (cid,)).fetchone()
+            conn.execute("INSERT INTO contracts(company_id,property_id,tenant_id,signed_on,start_date,status,deposit_cents,created_at) VALUES(1,?,?,?,?,'active',0,?)",
+                         (c['property_id'], c['tenant_id'], self.day(0), (ends + timedelta(days=1)).isoformat(), db.now()))
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        self.assertTrue(next(x for x in items if x.get('contract_id') == cid and x['type'] == 'contract_notice')['done'])
+
     def test_subscription_link(self):
         h = self.login('manager@krein.local')
         self.add_case(h, subject='Reply to the Huurcommissie, see notes', assignee_id='')

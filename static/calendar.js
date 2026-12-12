@@ -14,7 +14,7 @@
 
   const TYPES = {
     case: ['Case deadline', 'case'], appointment: ['Appointment', 'appt'], inspection: ['Inspection', 'appt'], repair: ['Repair deadline', 'repair'],
-    maintenance: ['Planned maintenance', 'maint'], invoice: ['Rent due', 'money'], contract: ['Contract ends', 'contract'],
+    maintenance: ['Planned maintenance', 'maint'], invoice: ['Rent due', 'money'], contract: ['Contract ends', 'contract'], contract_notice: ['Contract ends in 3 months', 'contract'],
     indexation_letter: ['Rent increase letter', 'index'], indexation: ['Rent increase starts', 'index'], task: ['Task', 'task'], energy_label: ['Energy label expires', 'label'],
   };
   const GROUPS = [['case', 'Cases'], ['appt', 'Appointments'], ['repair', 'Repairs'], ['maint', 'Maintenance'], ['money', 'Rent due'],

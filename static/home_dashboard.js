@@ -73,7 +73,7 @@
     // 1. urgent cases: urgent or high priority, or past the deadline
     const cases = C ? C.sort(H().openCases().filter(k => k.priority === 'urgent' || k.priority === 'high' || (k.next_deadline && k.next_deadline < t))) : [];
     // 2. deadlines in the next 14 days (not appointments)
-    const DEAD = ['case', 'repair', 'contract', 'indexation_letter', 'energy_label', 'task', 'invoice'];
+    const DEAD = ['case', 'repair', 'contract', 'contract_notice', 'indexation_letter', 'energy_label', 'task', 'invoice'];
     const deadlines = evs.filter(x => DEAD.includes(x.type) && x.date >= t && x.date <= soon);
     // 3. tasks past their due date
     const tasks = rows('tasks').filter(x => x.status !== 'done' && x.due_date < t).sort((a, b) => a.due_date.localeCompare(b.due_date));
