@@ -54,7 +54,7 @@ class AgendaTests(unittest.TestCase):
     def test_calendar_lists_dates_with_their_home(self):
         h = self.login('manager@krein.local')
         pid, kid = self.add_case(h)
-        r = self.client.get(f'/api/calendar?company_id=1&start={self.day(-40)}&end={self.day(330)}', headers=h)
+        r = self.client.get(f'/api/calendar?company_id=1&start={self.day(-40)}&end={self.day(330)}&scope=all', headers=h)
         self.assertEqual(r.status_code, 200, r.text)
         items = r.json()['events']
         case = next(x for x in items if x['key'] == f'case-{kid}')
@@ -77,15 +77,15 @@ class AgendaTests(unittest.TestCase):
         r = self.client.post(f'/api/contracts/{cid}/type', headers=h, json={'contract_type': 'free', 'increase_from': when})
         self.assertEqual(r.status_code, 200, r.text)
         start, end = self.today, self.today + timedelta(days=200)
-        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}', headers=h).json()['events']
+        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}&scope=all', headers=h).json()['events']
         mine = [x for x in items if x['type'].startswith('indexation') and x.get('contract_id') == cid]
         self.assertEqual([x['type'] for x in mine], ['indexation_letter'])        # one reminder in this year, none on the date itself
         letter = mine[0]['date']
         self.assertTrue(letter < when and (date.fromisoformat(when) - date.fromisoformat(letter)).days in range(58, 63))   # 2 months before
-        later = self.client.get(f"/api/calendar?company_id=1&start={(self.today + timedelta(days=330)).isoformat()}&end={(self.today + timedelta(days=330 + 100)).isoformat()}", headers=h).json()['events']
+        later = self.client.get(f"/api/calendar?company_id=1&start={(self.today + timedelta(days=330)).isoformat()}&end={(self.today + timedelta(days=330 + 100)).isoformat()}&scope=all", headers=h).json()['events']
         self.assertTrue(any(x['type'] == 'indexation_letter' and x.get('contract_id') == cid for x in later))   # and again the next year
         self.client.post(f'/api/contracts/{cid}/type', headers=h, json={'contract_type': 'free', 'increase_from': ''})
-        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}', headers=h).json()['events']
+        items = self.client.get(f'/api/calendar?company_id=1&start={start.isoformat()}&end={end.isoformat()}&scope=all', headers=h).json()['events']
         self.assertFalse([x for x in items if x['type'].startswith('indexation')])
 
     def test_notice_three_months_before_a_contract_ends(self):
@@ -95,7 +95,7 @@ class AgendaTests(unittest.TestCase):
         with db.transaction() as conn:
             cid = conn.execute("SELECT id FROM contracts WHERE company_id=1 AND status='active' AND end_date IS NULL ORDER BY id LIMIT 1").fetchone()[0]
             conn.execute('UPDATE contracts SET end_date=? WHERE id=?', (ends.isoformat(), cid))
-        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}&scope=all', headers=h).json()['events']
         mine = {x['type']: x for x in items if x.get('contract_id') == cid and x['type'].startswith('contract')}
         self.assertEqual(mine['contract_notice']['date'], notice.isoformat())
         self.assertEqual(mine['contract']['date'], ends.isoformat())
@@ -110,7 +110,7 @@ class AgendaTests(unittest.TestCase):
         # the tenant gave notice: the home becomes vacant
         with db.transaction() as conn:
             conn.execute("UPDATE contracts SET status='notice given' WHERE id=?", (cid,))
-        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}&scope=all', headers=h).json()['events']
         x = next(x for x in items if x.get('contract_id') == cid and x['type'] == 'contract_notice')
         self.assertIn('becomes vacant', x['title'])
         # a next contract for the home: done
@@ -118,7 +118,7 @@ class AgendaTests(unittest.TestCase):
             c = conn.execute('SELECT * FROM contracts WHERE id=?', (cid,)).fetchone()
             conn.execute("INSERT INTO contracts(company_id,property_id,tenant_id,signed_on,start_date,status,deposit_cents,created_at) VALUES(1,?,?,?,?,'active',0,?)",
                          (c['property_id'], c['tenant_id'], self.day(0), (ends + timedelta(days=1)).isoformat(), db.now()))
-        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}', headers=h).json()['events']
+        items = self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(120)}&scope=all', headers=h).json()['events']
         self.assertTrue(next(x for x in items if x.get('contract_id') == cid and x['type'] == 'contract_notice')['done'])
 
     def test_subscription_link(self):
@@ -131,7 +131,10 @@ class AgendaTests(unittest.TestCase):
         self.assertTrue(r.headers['content-type'].startswith('text/calendar'))
         text = r.text
         self.assertTrue(text.startswith('BEGIN:VCALENDAR\r\n') and text.endswith('END:VCALENDAR\r\n'))
-        self.assertIn('Reply to the Huurcommissie\\, see notes', text.replace('\r\n ', ''))
+        flat = text.replace('\r\n ', '')
+        self.assertNotIn('Reply to the Huurcommissie', flat)   # a deadline is not an appointment: not in the link
+        self.assertIn('SUMMARY:Appointment:', flat)
+        self.assertIn('\\, ', flat)                             # commas escaped
         self.assertTrue(all(len(line.encode()) <= 75 for line in text.split('\r\n')))
         with db.connect() as conn:
             names = [r[0] for r in conn.execute('SELECT name FROM tenants WHERE company_id=1')]
@@ -193,6 +196,17 @@ class AgendaTests(unittest.TestCase):
         self.client.post('/api/calendar/email-reminders', headers=h, json={'company_id': 1, 'on': False})
         self.assertFalse(self.client.get('/api/calendar?company_id=1', headers=h).json()['email_reminders'])
 
+
+    def test_calendar_page_shows_only_appointments(self):
+        h = self.login('manager@krein.local')
+        pid, kid = self.add_case(h)
+        q = f'/api/calendar?company_id=1&start={self.day(-40)}&end={self.day(330)}'
+        page = self.client.get(q, headers=h).json()['events']
+        self.assertTrue(page)                                   # the demo has contractor appointments
+        self.assertEqual({x['type'] for x in page} - {'appointment', 'inspection'}, set())
+        everything = self.client.get(q + '&scope=all', headers=h).json()['events']
+        self.assertIn(f'case-{kid}', {x['key'] for x in everything})   # the dashboard still gets the deadlines
+        self.assertNotIn(f'case-{kid}', {x['key'] for x in page})
 
 if __name__ == '__main__':
     unittest.main()

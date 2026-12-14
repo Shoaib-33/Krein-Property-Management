@@ -92,7 +92,7 @@
   }
 
   function page() {
-    const H = heading('Calendar', 'Every deadline and appointment of your homes, linked to the home or case.',
+    const H = heading('Calendar', 'Your own appointments: repair visits, contractor work and inspections. Deadlines and reminders are on the dashboard and under Tasks.',
       `<button type="button" class="button" data-cal="feed">${icon('calendar')}Connect Google or Outlook</button>`, 'CALENDAR');
     if (!ui.d && !ui.error) { setTimeout(load); return H + empty('Loading…', ''); }
     if (ui.error) return H + empty('Could not load the calendar', ui.error);

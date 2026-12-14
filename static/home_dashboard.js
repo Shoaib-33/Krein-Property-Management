@@ -50,7 +50,7 @@
     const t = todayStr(), key = `${state.company}|${t}`;
     cal.loading = true;
     try {
-      const r = await api(`/api/calendar?company_id=${state.company}&start=${addDays(t, -60)}&end=${addDays(t, 14)}`);
+      const r = await api(`/api/calendar?company_id=${state.company}&start=${addDays(t, -60)}&end=${addDays(t, 14)}&scope=all`);
       const changed = JSON.stringify(r.events) !== JSON.stringify(cal.d && cal.d.events) || key !== cal.key;
       cal.d = r; cal.key = key;
       if (changed && state.page === 'overview') render();

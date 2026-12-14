@@ -7,6 +7,8 @@ months before a contract's own 'may go up from' date), follow-up tasks and expir
 Also:
 - reminders 7, 3 and 1 days before an important date, as a notice in the software (and an email, when email is set up
   and the person did not switch it off). Run by the scheduler in app/main.py, every 6 hours; each reminder is sent once.
+- the Calendar page and the subscription link show only the team's own appointments (repair visits, contractor work,
+  inspections); the deadlines and reminders above stay on the dashboard, in the tasks and in the reminder emails.
 - a private subscription link per person (iCalendar), so the dates show in Google Calendar or Outlook. The link only
   carries the token; the feed has no tenant names, only the address of the home.
 """
@@ -29,6 +31,7 @@ MONEY = ('admin', 'manager', 'finance')
 TEAM = ('admin', 'manager', 'property')          # who hears about deadlines that have no responsible person
 NOTICE_MONTHS = 3                                 # the notice before a contract ends
 OFFSETS = (7, 3, 1)                               # days before: the reminders
+APPOINTMENTS = ('appointment', 'inspection')      # what the Calendar page and the Google/Outlook link show: the team's own appointments, no reminders
 REMIND = ('case', 'contract', 'contract_notice', 'indexation_letter', 'appointment', 'inspection', 'maintenance', 'energy_label')
 OPEN_REPAIR = "r.status NOT IN ('done','closed','cancelled','declined')"
 LABEL = {'case': 'Case deadline', 'invoice': 'Rent due', 'repair': 'Repair deadline', 'appointment': 'Appointment',
@@ -160,12 +163,16 @@ def _range(start, end):
 
 
 @router.get('/api/calendar')
-def calendar(company_id: int, start: str = '', end: str = '', user=Depends(current_user)):
+def calendar(company_id: int, start: str = '', end: str = '', scope: str = '', user=Depends(current_user)):
+    """The Calendar page gets only appointments; scope=all (the dashboard) also gets the deadlines and reminders."""
     with connect() as conn:
         role = authorize(conn, user, company_id, STAFF)
         a, b = _range(start, end)
         pref = _prefs(conn, user['id'], company_id)
-        return {'events': events(conn, company_id, a, b, role), 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
+        items = events(conn, company_id, a, b, role)
+        if scope != 'all':
+            items = [x for x in items if x['type'] in APPOINTMENTS]
+        return {'events': items, 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
                 'feed': bool(pref and pref['feed_hash']), 'email_reminders': bool(pref['email_reminders']) if pref else True}
 
 
@@ -266,10 +273,10 @@ def feed(token: str):
         if not row or row['role'] not in STAFF:
             raise HTTPException(404, 'This calendar link does not work any more.')
         today = local_today()
-        items = events(conn, row['company_id'], today - timedelta(days=60), today + timedelta(days=400), row['role'])
+        items = [x for x in events(conn, row['company_id'], today - timedelta(days=60), today + timedelta(days=400), row['role']) if x['type'] in APPOINTMENTS]
     for x in items:   # no names of tenants or staff in a calendar outside the software
         x.pop('assignee_name', None)
-    return Response(ics(items, f"{row['name']} – deadlines"), media_type='text/calendar; charset=utf-8',
+    return Response(ics(items, f"{row['name']} – appointments"), media_type='text/calendar; charset=utf-8',
                     headers={'Cache-Control': 'private, max-age=900', 'Content-Disposition': 'inline; filename="krein.ics"'})
 
 
