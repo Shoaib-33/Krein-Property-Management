@@ -666,6 +666,17 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V77: the team's own appointments in the calendar, added by hand (app/appointments.py)
+V77 = '''
+CREATE TABLE appointments (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id), title TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT,
+ property_id INTEGER REFERENCES properties(id), owner_id INTEGER REFERENCES users(id), location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+ created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT
+);
+CREATE INDEX appointments_company_day ON appointments(company_id, starts_at)
+'''
+
 # V76: document folders (app/doc_folders.py): folders the office makes and names itself, for the whole company or one home
 V76 = '''
 CREATE TABLE document_folders (
@@ -1302,6 +1313,15 @@ ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
     73: '''
 ALTER TABLE rent_baselines ADD COLUMN iban TEXT;
 ''',
+    77: '''
+CREATE TABLE appointments (
+ id BIGSERIAL PRIMARY KEY,
+ company_id BIGINT NOT NULL REFERENCES companies(id), title TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT,
+ property_id BIGINT REFERENCES properties(id), owner_id BIGINT REFERENCES users(id), location TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+ created_by BIGINT REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT
+);
+CREATE INDEX appointments_company_day ON appointments(company_id, starts_at);
+''',
     76: '''
 CREATE TABLE document_folders (
  id BIGSERIAL PRIMARY KEY,
@@ -1855,6 +1875,11 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (76, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=77').fetchone():
+            for statement in V77.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (77, now()))
         conn.commit()
     except Exception:
         conn.rollback()

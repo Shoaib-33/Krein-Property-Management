@@ -2241,6 +2241,8 @@ from .nav_counts import router as nav_counts_router
 app.include_router(nav_counts_router)
 from .doc_folders import router as doc_folders_router
 app.include_router(doc_folders_router)
+from .appointments import router as appointments_router
+app.include_router(appointments_router)
 from .password_reset import router as password_reset_router
 app.include_router(password_reset_router)
 from .contractor_agreements import router as contractor_agreements_router

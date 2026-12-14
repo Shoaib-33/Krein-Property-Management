@@ -208,5 +208,52 @@ class AgendaTests(unittest.TestCase):
         self.assertIn(f'case-{kid}', {x['key'] for x in everything})   # the dashboard still gets the deadlines
         self.assertNotIn(f'case-{kid}', {x['key'] for x in page})
 
+    def test_own_appointments_added_by_hand(self):
+        h = self.login('manager@krein.local')
+        cal = lambda: self.client.get(f'/api/calendar?company_id=1&start={self.day(0)}&end={self.day(30)}', headers=h).json()
+        people = cal()['people']
+        self.assertTrue(people)
+        with db.connect() as conn:
+            pid = conn.execute('SELECT id FROM properties WHERE company_id=1 ORDER BY id LIMIT 1').fetchone()[0]
+            other = conn.execute('SELECT id FROM properties WHERE company_id<>1 ORDER BY id LIMIT 1').fetchone()
+        body = {'company_id': 1, 'title': 'Viewing, with a new tenant', 'date': self.day(2), 'start': '10:00', 'end': '11:30',
+                'property_id': pid, 'owner_id': people[0]['id'], 'location': '', 'notes': 'Bring the keys'}
+        r = self.client.post('/api/appointments', headers=h, json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        aid = r.json()['id']
+        x = next(x for x in cal()['events'] if x.get('appointment_id') == aid)
+        self.assertEqual((x['type'], x['date'], x['time'], x['end_time'], x['property_id'], x['owner_id'], x['own']),
+                         ('appointment', self.day(2), '10:00', '11:30', pid, people[0]['id'], True))
+        self.assertTrue(x['place'])
+        # wrong input is refused
+        for bad in ({'title': ''}, {'start': '25:00'}, {'end': '09:00'}, {'date': 'tomorrow'}, {'owner_id': 999999}):
+            self.assertEqual(self.client.post('/api/appointments', headers=h, json={**body, **bad}).status_code, 422, bad)
+        if other:
+            self.assertEqual(self.client.post('/api/appointments', headers=h, json={**body, 'property_id': other[0]}).status_code, 400)
+        # all day, no home
+        r = self.client.post('/api/appointments', headers=h, json={'company_id': 1, 'title': 'Team day', 'date': self.day(3), 'all_day': True, 'location': 'Office'})
+        self.assertEqual(r.status_code, 200, r.text)
+        team = next(x for x in cal()['events'] if x.get('appointment_id') == r.json()['id'])
+        self.assertEqual((team['time'], team['place']), ('', 'Office'))
+        # no reminders for the team's own appointments
+        with db.connect() as conn:
+            lines = []
+            agenda.reminders_for_company(conn, 1, collect=lines)
+        self.assertFalse([l for l in lines if 'Viewing' in l[1] or 'Team day' in l[1]])
+        # the Google/Outlook link has it with its end time, without the notes
+        path = self.client.post('/api/calendar/feed', headers=h, json={'company_id': 1}).json()['path']
+        text = TestClient(app).get(path).text.replace('\r\n ', '')
+        self.assertIn('SUMMARY:Viewing\\, with a new tenant', text)
+        self.assertIn(f"DTEND;TZID=Europe/Amsterdam:{self.day(2).replace('-', '')}T113000", text)
+        self.assertNotIn('Bring the keys', text)
+        # change and delete; a tenant cannot
+        self.assertEqual(self.client.post(f'/api/appointments/{aid}', headers=h, json={**body, 'start': '14:00', 'end': ''}).status_code, 200)
+        x = next(x for x in cal()['events'] if x.get('appointment_id') == aid)
+        self.assertEqual((x['time'], x['end_time']), ('14:00', ''))
+        tenant = self.login('tenant@krein.local', 'tenant')
+        self.assertIn(self.client.delete(f'/api/appointments/{aid}', headers=tenant).status_code, (401, 403))
+        self.assertEqual(self.client.delete(f'/api/appointments/{aid}', headers=h).status_code, 200)
+        self.assertFalse([x for x in cal()['events'] if x.get('appointment_id') == aid])
+
 if __name__ == '__main__':
     unittest.main()

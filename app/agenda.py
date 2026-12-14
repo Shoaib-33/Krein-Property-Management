@@ -67,8 +67,9 @@ def events(conn, company_id, start: date, end: date, role='admin'):
         item = {'key': key, 'date': day[:10], 'time': day[11:16] if len(day) > 10 else '', 'type': type_, 'title': title,
                 'place': _place(row), 'property_id': row.get('property_id'), 'done': False}
         item.update(more)
-        item['late'] = not item['done'] and item['date'] < today
+        item['late'] = not item['done'] and item['date'] < today and not item.get('own')
         out.append(item)
+        return item
 
     q = lambda sql, args=(): [dict(r) for r in conn.execute(sql, args)]
     prop = 'p.address,p.name property_name,p.city'
@@ -93,6 +94,14 @@ def events(conn, company_id, start: date, end: date, role='admin'):
                    WHERE w.company_id=? AND w.scheduled_for IS NOT NULL AND substr(w.scheduled_for,1,10) BETWEEN ? AND ?
                    AND w.status NOT IN ('cancelled','declined')''', (company_id, a, b)):
         add(f"work-{w['id']}", w['scheduled_for'], 'appointment', w['title'], w, note=w['contractor'] or '', done=w['status'] in ('completed', 'done'))
+    # the team's own appointments, added by hand on the Calendar page (app/appointments.py); a colour per person
+    for o in q(f'''SELECT x.id,x.title,x.starts_at,x.ends_at,x.property_id,x.owner_id,x.location,x.notes,u.name owner_name,{prop} FROM appointments x
+                   LEFT JOIN properties p ON p.id=x.property_id LEFT JOIN users u ON u.id=x.owner_id
+                   WHERE x.company_id=? AND substr(x.starts_at,1,10) BETWEEN ? AND ?''', (company_id, a, b)):
+        item = add(f"own-{o['id']}", o['starts_at'], 'appointment', o['title'], o, own=True, appointment_id=o['id'], owner_id=o['owner_id'],
+                   assignee_name=o['owner_name'] or '', end_time=o['ends_at'] or '', location=o['location'], notes=o['notes'], note=o['location'])
+        if not item['place']:
+            item['place'] = o['location']
     for j in q(f'''SELECT j.id,j.title,j.scheduled_for,j.status,j.property_id,o.name contractor,{prop} FROM maintenance_jobs j JOIN properties p ON p.id=j.property_id
                    LEFT JOIN contractors o ON o.id=j.contractor_id
                    WHERE j.company_id=? AND j.scheduled_for BETWEEN ? AND ? AND j.status<>'cancelled' ''', (company_id, a, b)):
@@ -172,7 +181,8 @@ def calendar(company_id: int, start: str = '', end: str = '', scope: str = '', u
         items = events(conn, company_id, a, b, role)
         if scope != 'all':
             items = [x for x in items if x['type'] in APPOINTMENTS]
-        return {'events': items, 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
+        from .appointments import people
+        return {'events': items, 'people': people(conn, company_id), 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
                 'feed': bool(pref and pref['feed_hash']), 'email_reminders': bool(pref['email_reminders']) if pref else True}
 
 
@@ -246,11 +256,11 @@ def ics(items, name, zone='Europe/Amsterdam'):
         if x['done']:
             continue
         d = x['date'].replace('-', '')
-        title = f"{LABEL.get(x['type'], 'Deadline')}: {x['title']}" + (f" – {x['place']}" if x['place'] else '')
+        title = (x['title'] if x.get('own') else f"{LABEL.get(x['type'], 'Deadline')}: {x['title']}") + (f" – {x['place']}" if x['place'] else '')
         lines += ['BEGIN:VEVENT', f"UID:{x['key']}@krein", f'DTSTAMP:{stamp}']
         if x['time']:
             start = datetime.fromisoformat(f"{x['date']}T{x['time']}")
-            lines += [f'DTSTART;TZID={zone}:{start:%Y%m%dT%H%M%S}', f'DTEND;TZID={zone}:{start + timedelta(hours=1):%Y%m%dT%H%M%S}']
+            lines += [f'DTSTART;TZID={zone}:{start:%Y%m%dT%H%M%S}', f"DTEND;TZID={zone}:{datetime.fromisoformat(x['date'] + 'T' + x['end_time']) if x.get('end_time') else start + timedelta(hours=1):%Y%m%dT%H%M%S}"]
         else:
             nxt = (date.fromisoformat(x['date']) + timedelta(days=1)).strftime('%Y%m%d')
             lines += [f'DTSTART;VALUE=DATE:{d}', f'DTEND;VALUE=DATE:{nxt}', 'TRANSP:TRANSPARENT']
@@ -275,7 +285,7 @@ def feed(token: str):
         today = local_today()
         items = [x for x in events(conn, row['company_id'], today - timedelta(days=60), today + timedelta(days=400), row['role']) if x['type'] in APPOINTMENTS]
     for x in items:   # no names of tenants or staff in a calendar outside the software
-        x.pop('assignee_name', None)
+        x.pop('assignee_name', None); x.pop('notes', None)
     return Response(ics(items, f"{row['name']} – appointments"), media_type='text/calendar; charset=utf-8',
                     headers={'Cache-Control': 'private, max-age=900', 'Content-Disposition': 'inline; filename="krein.ics"'})
 
@@ -296,7 +306,7 @@ def reminders_for_company(conn, company_id, today=None, collect=None):
     today = today or local_today()
     digest = {}
     for x in events(conn, company_id, today + timedelta(days=1), today + timedelta(days=max(OFFSETS)), 'admin'):
-        if x['done'] or x['type'] not in REMIND:
+        if x['done'] or x['type'] not in REMIND or x.get('own'):   # the team's own appointments: no reminders
             continue
         left = (date.fromisoformat(x['date']) - today).days
         due = [o for o in OFFSETS if left <= o]                 # the reminders that are due by now (one is sent; missed ones are skipped)
