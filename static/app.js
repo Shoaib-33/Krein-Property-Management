@@ -94,6 +94,18 @@ async function api(path,options={}){
   }
   return result;
 }
+// a contract for another home than the one at the tenant's address: ask first, then send again with the answer
+api=(plain=>async(path,options={})=>{
+  const body=options.body&&!(options.body instanceof FormData)&&typeof options.body==='object'?{...options.body}:null;
+  try{return await plain(path,options);}
+  catch(err){
+    const m=/^ADDRESS\|(.*)\|(.*)$/.exec(err.message||'');
+    if(!m||!body)throw err;
+    const ask=window.kreinT?kreinT('The tenant\'s address is {0}, but this contract is for {1}. Is this right?'):'The tenant\'s address is {0}, but this contract is for {1}. Is this right?';
+    if(!confirm(ask.replace('{0}',m[1]).replace('{1}',m[2])))throw new Error(window.kreinT?kreinT('Not saved: choose the home at the tenant\'s address, or fix the address first.'):'Not saved: choose the home at the tenant\'s address, or fix the address first.');
+    return plain(path,{...options,body:{...body,confirm_other_address:true}});
+  }
+})(api);
 async function refresh(){
   if(!state.company){render();return;}
   state.data=await api(`/api/data?company_id=${state.company}`);

@@ -781,6 +781,8 @@ def create_record(kind: str, data: dict, user=Depends(current_user)):
             tenant = linked(conn, 'tenants', integer(data, 'tenant_id'), company_id)
             if tenant['archived_at']:
                 raise HTTPException(409, 'This tenant was removed. Add the person again before making a contract.')
+            from .tenant_address import check_contract_home
+            check_contract_home(conn, tenant, prop, data)
             start, signed = date_field(data, 'start_date'), date_field(data, 'signed_on')
             end = date_field(data, 'end_date') if data.get('end_date') else None
             if signed > start:
@@ -1392,6 +1394,8 @@ def create_manually_signed_contract(data: dict, user=Depends(current_user)):
             return {'id': overlapping['id'], 'status': overlapping['status'], 'document_id': doc['id'], 'existing': True}
         if overlapping:
             raise HTTPException(409, 'This unit already has a tenancy during those dates.')
+        from .tenant_address import check_contract_home
+        check_contract_home(conn, tenant, prop, data)
         if signed_on > start:
             raise HTTPException(422, 'The signing date must be on or before the tenancy start date.')
         from .indexation import TYPES as CONTRACT_TYPES

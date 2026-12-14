@@ -159,9 +159,13 @@
       t.archived_at ? `<button type="button" class="button small" data-action="tenant-restore" data-id="${t.id}">Restore</button>` : `<button type="button" class="button small danger" data-action="tenant-archive" data-id="${t.id}">Remove</button>`,
       state.me.developer ? `<button type="button" class="button small danger" data-action="tenant-delete" data-id="${t.id}" title="Developer only: removes the tenant and all their records">Delete permanently</button>` : '',
     ].join('');
+    // the running contract is for another home than the one at the tenant's address: a typo, or the wrong home in the contract
+    const running = f.contracts.find(c => ['active', 'notice given'].includes(c.status));
+    const otherHome = running && t.home_property_id && running.property_id !== t.home_property_id
+      ? `<div class="notice warning tf-other-home">${icon('alert')}<span>${e(kreinT('The contract is for {0}, but the tenant\'s address is another home. Check the address (Edit details) or the contract.').replace('{0}', running.address || running.property_name))}</span></div>` : '';
     const head = `<div class="tf-back">${back}</div><div class="page-heading tf-head"><div><div class="eyebrow">TENANT</div><h1>${e(t.name)}</h1>
       <p class="subtitle">${e(t.email)}${t.phone ? ' · ' + e(t.phone) : ''} · ${t.language === 'nl' ? 'Dutch' : 'English'} ${portal}${t.archived_at ? ' ' + badge('Removed', 'gray') : ''}</p>
-      <p class="subtitle tf-postal">${window.postalLines && postalLines(t).length ? `<span>Rented home:</span> ${byId('properties', t.home_property_id).id ? `<button type="button" class="tf-home" data-action="property-detail" data-id="${t.home_property_id}" title="Open the property">${e(postalLines(t).join(', '))}</button>` : e(postalLines(t).join(', '))}` : '<span>Rented home:</span> not filled in yet (Edit details)'}</p></div><div class="actions">${actions}</div></div>`;
+      <p class="subtitle tf-postal">${window.postalLines && postalLines(t).length ? `<span>Rented home:</span> ${byId('properties', t.home_property_id).id ? `<button type="button" class="tf-home" data-action="property-detail" data-id="${t.home_property_id}" title="Open the property">${e(postalLines(t).join(', '))}</button>` : e(postalLines(t).join(', '))}` : '<span>Rented home:</span> not filled in yet (Edit details)'}</p>${otherHome}</div><div class="actions">${actions}</div></div>`;
     // key figures
     const sched = current && current.schedule, due = sched && sched.due, next = sched && sched.next;
     const lastPay = f.money ? (f.payments || []).find(p => p.amount_cents > 0 && p.how !== 'credit note') : null;

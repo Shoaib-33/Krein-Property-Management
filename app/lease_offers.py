@@ -326,6 +326,8 @@ def send_offer(data: dict, user=Depends(current_user)):
         ctx = prepare(conn, user, data)
         company_id, start, end, basic, service, deposit = (ctx[k] for k in ('company_id', 'start', 'end', 'basic', 'service', 'deposit'))
         tenant, prop, template, body = ctx['tenant'], ctx['prop'], ctx['template'], ctx['body']
+        from .tenant_address import check_contract_home
+        check_contract_home(conn, tenant, prop, data)
         users = tenant_users(conn, company_id, tenant['id'])
         if not users:
             raise HTTPException(422, f'{tenant["name"]} has no portal login yet. Invite them to the tenant portal first (Tenants > open the tenant > Invite to portal), then send the contract.')

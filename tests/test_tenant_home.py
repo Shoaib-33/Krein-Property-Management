@@ -125,5 +125,30 @@ class TenantHomeTests(unittest.TestCase):
         self.assertEqual(self.one('SELECT home_property_id h FROM tenants WHERE id=?', c['tenant_id'])['h'], c['property_id'])
 
 
+    def test_contract_for_another_home_asks_first(self):
+        from datetime import date
+        t = self.add('other@example.com')
+        home = t['home_property_id']
+        data = self.client.get('/api/data?company_id=1').json()
+        occupied = {c['property_id'] for c in data['contracts']}
+        other = next(p for p in data['properties'] if p['id'] not in occupied and p['id'] != home)
+        today = date.today().isoformat()
+        body = {'company_id': 1, 'property_id': other['id'], 'tenant_id': t['id'], 'signed_on': today, 'start_date': today, 'basic_rent': '900', 'service_charge': '0', 'deposit': '0'}
+        r = self.client.post('/api/records/contracts', json=body)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertEqual(r.json()['detail'], f"ADDRESS|Thijssestraat 189|{other['address'] or other['name']}")
+        doc = self.client.post('/api/documents', data={'company_id': '1', 'kind': 'Contract'}, files={'file': ('signed.pdf', b'%PDF-1.4\nSigned', 'application/pdf')}).json()['id']
+        manual = {**body, 'document_id': doc, 'confirm_signed': True}
+        r = self.client.post('/api/contracts/manual', json=manual)
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertTrue(r.json()['detail'].startswith('ADDRESS|'))
+        # staff said it is right: saved
+        r = self.client.post('/api/contracts/manual', json={**manual, 'confirm_other_address': True})
+        self.assertEqual(r.status_code, 200, r.text)
+        # the home at the address itself needs no question
+        u = self.add('same@example.com', addr_addition='3')
+        r = self.client.post('/api/records/contracts', json={**body, 'property_id': u['home_property_id'], 'tenant_id': u['id']})
+        self.assertEqual(r.status_code, 200, r.text)
+
 if __name__ == '__main__':
     unittest.main()

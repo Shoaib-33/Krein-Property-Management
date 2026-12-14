@@ -201,3 +201,18 @@ def address_matches(company_id: int, street: str = '', number: str = '', additio
                 continue
             units.append(dict(p))
         return {'exact': next((u for u in units if u['id'] == exact), None) if exact else None, 'units': [u for u in units if u['id'] != exact]}
+
+
+# ---------------------------------------------------------------- a contract for another home than the tenant's address
+def check_contract_home(conn, tenant, prop, data):
+    """Stop a contract for a home that is not the home at the tenant's address, unless staff confirmed it
+    (confirm_other_address). The error starts with ADDRESS| so the screen can ask 'Is this right?' and send again."""
+    home_id = dict(tenant).get('home_property_id')
+    if not home_id or home_id == prop['id'] or data.get('confirm_other_address') is True:
+        return
+    home = conn.execute('SELECT name,address FROM properties WHERE id=?', (home_id,)).fetchone()
+    if not home:
+        return
+    from fastapi import HTTPException
+    raise HTTPException(409, f'ADDRESS|{home["address"] or home["name"]}|{prop["address"] or prop["name"]}')
+
