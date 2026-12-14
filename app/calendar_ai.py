@@ -29,6 +29,7 @@ MASK = [(re.compile(r'[\w.+-]+@[\w-]+(\.[\w-]+)+'), '[email]'), (re.compile(r'\b
         (re.compile(r'(?:\+31|0031|\b06)[\d\s-]{8,}\d'), '[phone]')]
 
 PROMPT = """You help a Dutch property management team with their calendar. Today is {today}. Times are Dutch time.
+The coming days, to look up a weekday (use these dates, do not count yourself): {days}
 Answer in {lang}. Reply with JSON only, no other text:
 {{"reply": "a short, friendly answer (max 3 sentences)",
  "appointment": null or {{"title": "short title", "date": "YYYY-MM-DD", "start": "HH:MM" or "", "end": "HH:MM" or "", "all_day": true/false,
@@ -36,7 +37,8 @@ Answer in {lang}. Reply with JSON only, no other text:
 Rules:
 - Only fill "appointment" when the person asks to plan, add or move an appointment. Otherwise it is null and "reply" answers the question
   from the appointments below. Never invent appointments.
-- Turn words like "tomorrow", "Tuesday" or "next week Thursday" into a date from today. "Tuesday" means the next Tuesday after today.
+- Turn words like "tomorrow", "Tuesday" or "next week Thursday" into a date with the list of coming days above. "Thursday" (or
+  "donderdag") is the first Thursday in that list after today; "next week Thursday" is the Thursday of the following week.
 - No end time given: end one hour after the start. No time at all: ask for it in "reply" and give no appointment, unless they say all day.
 - Pick the team member and the home only from the lists below, by their id. If a name or address fits more than one, give no
   appointment and ask which one in "reply". If the home is not in the list, leave property_id null and put the address in location.
@@ -155,7 +157,8 @@ def ask(data: dict, user=Depends(current_user)):
         items = [x for x in events(conn, company_id, start, end, role) if x['type'] in APPOINTMENTS and not x['done']]
     plan = '; '.join(f"{x['date']} {x['time'] or 'all day'}{'-' + x['end_time'] if x.get('end_time') else ''} {x['title']}"
                      f"{' at ' + x['place'] if x['place'] else ''}{' (' + x['assignee_name'] + ')' if x.get('assignee_name') else ''}" for x in items[:150]) or 'none'
-    system = PROMPT.format(today=f"{today.isoformat()} ({today.strftime('%A')})", lang=lang, start=start.isoformat(), end=end.isoformat(),
+    days = ', '.join(f"{(today + timedelta(days=n)).strftime('%A')} {(today + timedelta(days=n)).isoformat()}" for n in range(1, 22))
+    system = PROMPT.format(today=f"{today.isoformat()} ({today.strftime('%A')})", days=days, lang=lang, start=start.isoformat(), end=end.isoformat(),
                            team=', '.join(f"{p['id']}: {p['name']}" for p in people) or 'none',
                            homes='; '.join(f"{h['id']}: {h['name']}" for h in homes) or 'none', appointments=_mask(plan))
     if not within_daily_limit():

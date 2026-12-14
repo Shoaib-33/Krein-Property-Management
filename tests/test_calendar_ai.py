@@ -67,6 +67,8 @@ class CalendarAiTests(unittest.TestCase):
             self.assertEqual(conn.execute('SELECT COUNT(*) FROM appointments').fetchone()[0], 0)   # only a suggestion
         # what the AI was told: the date, the team and the homes; no tenant names
         self.assertIn(local_today().isoformat(), seen['system'])
+        thursday = next(local_today() + timedelta(days=n) for n in range(1, 8) if (local_today() + timedelta(days=n)).weekday() == 3)
+        self.assertIn(f'Thursday {thursday.isoformat()}', seen['system'])   # the weekdays are given, the AI does not count
         self.assertIn(self.home['name'], seen['system'])
         self.assertFalse([n for n in self.tenants if n and n in seen['system']])
 
