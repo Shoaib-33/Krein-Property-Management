@@ -99,7 +99,7 @@
 
   function page() {
     const H = heading('Calendar', 'Your own appointments: repair visits, contractor work and inspections. Deadlines and reminders are on the dashboard and under Tasks.',
-      `<button type="button" class="button" data-cal="feed">${icon('calendar')}Connect Google or Outlook</button><button type="button" class="button primary" data-cal="add">${icon('plus')}Add appointment</button>`, 'CALENDAR');
+      `<button type="button" class="button" data-cal="feed">${icon('calendar')}Connect Google or Outlook</button>${ui.d && ui.d.ai ? `<button type="button" class="button" data-cal="ai">${icon('message')}Ask the AI</button>` : ''}<button type="button" class="button primary" data-cal="add">${icon('plus')}Add appointment</button>`, 'CALENDAR');
     if (!ui.d && !ui.error) { setTimeout(load); return H + empty('Loading…', ''); }
     if (ui.error) return H + empty('Could not load the calendar', ui.error);
     const list = shown(), all = ui.d.events;
@@ -114,10 +114,13 @@
       ${late ? `<span class="cal-late">${icon('clock')} ${late} past ${late === 1 ? 'its date' : 'their date'}</span>` : ''}</div>`;
     const who = [...new Set(all.filter(x => x.own && x.owner_id).map(x => x.owner_id))].map(id => people().find(p => p.id === id)).filter(Boolean);
     const legend = who.length ? `<div class="cal-people">${who.map(p => `<span class="${colourOf(p.id).trim()}"><span class="cal-dot"></span>${e(p.name)}</span>`).join('')}</div>` : '';
-    return H + `<section class="panel cal-panel">${bar}${chips}${legend}${ui.view === 'month' ? monthView(list) : listView(list)}</section>`;
+    const cal = `<section class="panel cal-panel">${bar}${chips}${legend}${ui.view === 'month' ? monthView(list) : listView(list)}</section>`;
+    if (ai.open && ui.d.ai) { setTimeout(aiAfterRender); return H + `<div class="cal-with-ai">${cal}${aiPanel()}</div>`; }
+    return H + cal;
   }
 
-  function appointmentForm(x, day) {
+  function appointmentForm(edit, day, preset) {
+    const x = edit || preset || null;   // preset: a draft from the AI, saved as a new appointment
     const homes = rows('properties').map(p => [p.id, p.name]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
     const who = [['', 'Nobody in particular'], ...people().map(p => [p.id, p.name])];
     const mine = people().some(p => p.id === state.me.id) ? state.me.id : '';
@@ -130,16 +133,52 @@
       selectField('property_id', 'Home', homes, {value: x ? x.property_id || '' : '', optional: true, required: false, wide: true}),
       ['location', 'Location', 'text', {wide: true, required: false, value: x ? x.location || '' : '', placeholder: 'Only when it is not at the home, for example the office'}],
       ['notes', 'Notes', 'textarea', {wide: true, required: false, value: x ? x.notes || '' : ''}]];
-    formModal(x ? 'Appointment' : 'Add appointment', fields, async data => {
+    const onSaved = preset && preset.onSaved;
+    formModal(edit ? 'Appointment' : 'Add appointment', fields, async data => {
       const body = {...data, company_id: state.company};
-      if (x) await api(`/api/appointments/${x.appointment_id}`, {method: 'POST', body});
+      if (edit) await api(`/api/appointments/${edit.appointment_id}`, {method: 'POST', body});
       else await api('/api/appointments', {method: 'POST', body});
-      ui.month = data.date.slice(0, 7); ui.day = data.date;
-    }, {submit: x ? 'Save changes' : 'Add appointment', success: x ? 'Appointment saved.' : 'Appointment added.'});
+      ui.month = data.date.slice(0, 7); ui.day = data.date; if (onSaved) onSaved();
+    }, {submit: edit ? 'Save changes' : 'Add appointment', success: edit ? 'Appointment saved.' : 'Appointment added.'});
     const form = document.getElementById('record-form');
     const times = () => { const off = form.all_day.checked; form.start.disabled = off; form.end.disabled = off; };
     form.all_day.addEventListener('change', times); times();
-    if (x) form.querySelector('.modal-footer').insertAdjacentHTML('afterbegin', `<button type="button" class="button danger cal-delete" data-cal="delete" data-id="${x.appointment_id}">Delete appointment</button>`);
+    if (edit) form.querySelector('.modal-footer').insertAdjacentHTML('afterbegin', `<button type="button" class="button danger cal-delete" data-cal="delete" data-id="${edit.appointment_id}">Delete appointment</button>`);
+  }
+
+  // ---- Ask the AI (app/calendar_ai.py): plan an appointment in a sentence, or ask about the calendar ----
+  const ai = {open: false, chat: [], busy: false, text: ''};
+  const asDraft = a => ({title: a.title, date: a.date, time: a.all_day ? '' : a.start, end_time: a.end || '', owner_id: a.owner_id, property_id: a.property_id, location: a.location || ''});
+  function aiCard(a, i) {
+    const when = `${dayName(a.date)}${a.all_day ? ' · ' + 'all day' : ' · ' + a.start + (a.end ? '–' + a.end : '')}`;
+    return `<div class="cal-ai-card${a.saved ? ' is-saved' : ''}"><strong>${e(a.title)}</strong><span>${icon('calendar')} ${e(when)}</span>
+      ${a.property_name || a.location ? `<span>${icon('home')} ${e(a.property_name || a.location)}</span>` : ''}${a.owner_name ? `<span>${icon('users')} ${e(a.owner_name)}</span>` : ''}
+      <div class="actions">${a.saved ? `<span class="badge green">Added to the calendar</span>` : `<button type="button" class="button small primary" data-cal="ai-add" data-i="${i}">${icon('plus')}Add</button><button type="button" class="button small" data-cal="ai-edit" data-i="${i}">Change</button>`}</div></div>`;
+  }
+  function aiPanel() {
+    const intro = `<div class="cal-ai-intro"><p>Plan an appointment in one sentence, or ask what is planned.</p>
+      <div class="cal-ai-tries">${['What is on today?', 'What is planned this week?', 'Tomorrow 10:00 viewing at a home, with me']
+        .map(t => `<button type="button" class="cal-chip" data-cal-try="${e(t)}">${e(t)}</button>`).join('')}</div></div>`;
+    const msgs = ai.chat.map((m, i) => `<div class="cal-ai-msg ${m.role}"><p>${e(m.text)}</p>${m.appt ? aiCard(m.appt, i) : ''}</div>`).join('');
+    return `<aside class="panel cal-ai" aria-label="Ask the AI"><div class="cal-ai-head"><strong>${icon('message')} Ask the AI</strong><button type="button" class="icon-button" data-cal="ai-close" aria-label="Close">${icon('close')}</button></div>
+      <div class="cal-ai-log" id="cal-ai-log">${ai.chat.length ? msgs : intro}${ai.busy ? '<div class="cal-ai-msg assistant"><p class="muted">Thinking…</p></div>' : ''}</div>
+      <form class="cal-ai-form" id="cal-ai-form"><textarea id="cal-ai-input" rows="2" maxlength="600" placeholder="For example: Tuesday 10:00 viewing at Edisonstraat 108 with Daan">${e(ai.text)}</textarea>
+      <button type="submit" class="button primary" ${ai.busy ? 'disabled' : ''}>Send</button></form><small class="muted cal-ai-note">The AI suggests; nothing is saved until you press Add. It sees the team, the homes and the appointments, no tenant details.</small></aside>`;
+  }
+  async function aiSend(text) {
+    text = String(text || '').trim();
+    if (!text || ai.busy) return;
+    const history = ai.chat.map(m => ({role: m.role, text: m.text}));
+    ai.chat.push({role: 'user', text}); ai.text = ''; ai.busy = true; render();
+    try {
+      const r = await api('/api/calendar/ai', {method: 'POST', body: {company_id: state.company, message: text, history, lang: nl() ? 'nl' : 'en'}});
+      ai.chat.push({role: 'assistant', text: r.reply, appt: r.appointment});
+      if (r.appointment) { ui.month = r.appointment.date.slice(0, 7); ui.day = r.appointment.date; load(true); }
+    } catch (err) { ai.chat.push({role: 'assistant', text: err.message}); }
+    ai.busy = false; render();
+  }
+  function aiAfterRender() {
+    const log = document.getElementById('cal-ai-log'); if (log) log.scrollTop = log.scrollHeight;
   }
 
   function openItem(x) {
@@ -194,6 +233,16 @@
     else if (act === 'next') move(1);
     else if (act === 'today') { ui.month = todayS().slice(0, 7); ui.day = todayS(); ui.d = null; render(); load(); }
     else if (act === 'feed') feedDialog();
+    else if (act === 'ai') { ai.open = !ai.open; render(); if (ai.open) setTimeout(() => document.getElementById('cal-ai-input')?.focus(), 50); }
+    else if (act === 'ai-close') { ai.open = false; render(); }
+    else if (act === 'ai-add' || act === 'ai-edit') {
+      const m = ai.chat[Number(b.dataset.i)], a = m && m.appt; if (!a || a.saved) return;
+      if (act === 'ai-edit') { appointmentForm(null, a.date, {...asDraft(a), onSaved: () => { a.saved = true; }}); return; }
+      try {
+        await api('/api/appointments', {method: 'POST', body: {company_id: state.company, title: a.title, date: a.date, start: a.start, end: a.end, all_day: a.all_day, owner_id: a.owner_id || '', property_id: a.property_id || '', location: a.location || '', notes: ''}});
+        a.saved = true; ui.month = a.date.slice(0, 7); ui.day = a.date; toast('Appointment added.'); load(true);
+      } catch (err) { toast(err.message); }
+    }
     else if (act === 'add') appointmentForm(null, b.dataset.day || (ui.day && ui.day.slice(0, 7) === ui.month ? ui.day : ''));
     else if (act === 'delete') {
       if (!confirm('Delete this appointment?')) return;
@@ -212,6 +261,10 @@
       try { await navigator.clipboard.writeText(input.value); toast('Link copied.'); } catch { input.select(); document.execCommand('copy'); toast('Link copied.'); }
     }
   });
+  document.addEventListener('click', ev => { const t = ev.target.closest('[data-cal-try]'); if (t) { ev.preventDefault(); aiSend(t.dataset.calTry); } });
+  document.addEventListener('submit', ev => { if (ev.target.id !== 'cal-ai-form') return; ev.preventDefault(); aiSend(document.getElementById('cal-ai-input').value); });
+  document.addEventListener('input', ev => { if (ev.target.id === 'cal-ai-input') ai.text = ev.target.value; });
+  document.addEventListener('keydown', ev => { if (ev.target.id === 'cal-ai-input' && ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); aiSend(ev.target.value); } });
   document.addEventListener('change', async ev => {
     if (!ev.target.matches('[data-cal-mail]')) return;
     const on = ev.target.checked;

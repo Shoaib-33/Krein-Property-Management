@@ -2252,6 +2252,8 @@ from .appointments import router as appointments_router
 app.include_router(appointments_router)
 from .rent_override import router as rent_override_router
 app.include_router(rent_override_router)
+from .calendar_ai import router as calendar_ai_router
+app.include_router(calendar_ai_router)
 from .password_reset import router as password_reset_router
 app.include_router(password_reset_router)
 from .contractor_agreements import router as contractor_agreements_router

@@ -182,7 +182,8 @@ def calendar(company_id: int, start: str = '', end: str = '', scope: str = '', u
         if scope != 'all':
             items = [x for x in items if x['type'] in APPOINTMENTS]
         from .appointments import people
-        return {'events': items, 'people': people(conn, company_id), 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
+        from .calendar_ai import configured
+        return {'events': items, 'people': people(conn, company_id), 'ai': configured(), 'today': local_today().isoformat(), 'start': a.isoformat(), 'end': b.isoformat(),
                 'feed': bool(pref and pref['feed_hash']), 'email_reminders': bool(pref['email_reminders']) if pref else True}
 
 

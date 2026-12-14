@@ -59,7 +59,8 @@
     if (!nav || !state.me || !state.company) return;
     const secs = layout(), here = sectionOf(secs, state.page);
     const items = secs.map(s => {
-      const target = s.pages.some(p => p.id === last[s.key]) ? last[s.key] : s.pages[0].id;
+      // Maintenance always opens on the repair board (boss, 14-12); the other sections reopen the tab used last
+      const target = s.key !== 'work' && s.pages.some(p => p.id === last[s.key]) ? last[s.key] : s.pages[0].id;
       const tip = (HELP[s.key] || [])[nl() ? 1 : 0] || '';
       return `<button class="nav-item${s === here ? ' active' : ''}${s.key === 'settings' ? ' nav-settings' : ''}" data-action="navigate" data-page="${target}" data-msection="${s.key}" title="${e(tip)}" ${s === here ? 'aria-current="page"' : ''}>${icon(s.ic)}<span>${e(tr(s.label))}</span>${badge(sum(s), urgent(s))}</button>`;
     });

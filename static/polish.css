@@ -799,3 +799,16 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .cal-people{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 20px 12px;font-size:12px;color:var(--muted)}.cal-people>span{display:inline-flex;align-items:center;gap:6px}
 .who-0{--cal:#0f8a5f}.who-1{--cal:#2563eb}.who-2{--cal:#7c3aed}.who-3{--cal:#d97706}.who-4{--cal:#db2777}.who-5{--cal:#0e7490}.who-6{--cal:#65a30d}.who-7{--cal:#b91c1c}
 .cal-delete{margin-right:auto}
+.cal-with-ai{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.cal-ai{position:sticky;top:90px;display:flex;flex-direction:column;max-height:calc(100vh - 120px)}
+.cal-ai-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}.cal-ai-head strong{display:flex;gap:8px;align-items:center}
+.cal-ai-log{flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;min-height:220px}
+.cal-ai-intro p{margin:0 0 10px;color:var(--muted);font-size:13px}.cal-ai-tries{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.cal-ai-msg p{margin:0;padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.5;white-space:pre-wrap}
+.cal-ai-msg.user{align-self:flex-end;max-width:88%}.cal-ai-msg.user p{background:var(--green);color:#fff}
+.cal-ai-msg.assistant{align-self:flex-start;max-width:96%}.cal-ai-msg.assistant p{background:#f1f5f3}
+.cal-ai-card{margin-top:6px;border:1px solid var(--line);border-left:4px solid var(--green);border-radius:8px;padding:9px 11px;display:flex;flex-direction:column;gap:4px;font-size:12px;background:#fff}
+.cal-ai-card span{display:flex;gap:6px;align-items:center;color:var(--muted)}.cal-ai-card svg{width:13px;height:13px}.cal-ai-card .actions{margin-top:4px}.cal-ai-card.is-saved{opacity:.8}
+.cal-ai-form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}.cal-ai-form textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+.cal-ai-note{display:block;padding:0 14px 10px;font-size:11px}
+@media(max-width:1100px){.cal-with-ai{grid-template-columns:1fr}.cal-ai{position:static;max-height:none}}
