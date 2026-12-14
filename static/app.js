@@ -293,7 +293,7 @@ function reviewContractorAgreement(id){formModal('Review contractor agreement',[
 function modal(title,body){
  const d=$('#modal');
  d.innerHTML=`<div class="modal-header"><h2 id="modal-title">${e(title)}</h2><button class="icon-button" data-action="close-modal" aria-label="Close dialog">${icon('close')}</button></div><div class="modal-body">${body}</div>`;
- if(!d.open)d.showModal();
+ delete d.dataset.typed;if(!d.open)d.showModal();
 }
 function closeModal(){$('#modal').close();}
 function field(def){
@@ -647,7 +647,10 @@ async function handleAction(el){
 document.addEventListener('click',ev=>{const el=ev.target.closest('[data-action]');if(el){if(el.matches('select[data-action="role-change"]'))return;ev.preventDefault();safe(()=>handleAction(el));}});
 document.addEventListener('change',ev=>{const el=ev.target.closest('select[data-action="role-change"]');if(!el)return;const target=el.value;if(target==='remove'&&!confirm('Remove this person’s access to the current company?')){refresh();return;}safe(async()=>{await api(`/api/staff/${el.dataset.user}/role`,{method:'POST',body:{company_id:state.company,role:target}});await refresh();toast('Team access updated.');});});
 document.addEventListener('keydown',ev=>{if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();$('#global-search')?.focus();}});
-$('#modal').addEventListener('click',ev=>{if(ev.target===$('#modal')){const r=ev.target.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)closeModal();}});
+/* A pop-up closes only with its X, Cancel or Save, never by a click next to it; Esc closes it only while nothing has been typed in it. */
+$('#modal').addEventListener('input',()=>{$('#modal').dataset.typed='1';});
+$('#modal').addEventListener('close',()=>{delete $('#modal').dataset.typed;});
+$('#modal').addEventListener('cancel',ev=>{if($('#modal').dataset.typed)ev.preventDefault();});
 
 function renderLogin(){
  $('#app').innerHTML=`<div class="login-page"><section class="login-story"><div class="brand"><span class="brand-mark">k</span><div>krein<small>PROPERTY MANAGEMENT</small></div></div><div><div class="eyebrow">A BETTER DAY AT THE OFFICE</div><h1>Good homes.<br>Clear records.<br>Peace of mind.</h1><p>A thoughtful workspace for your properties, your people and everything in between.</p>${houseArt()}</div><div class="login-story-footer">Built around the details that make a difference.</div></section><section class="login-form-side"><form class="login-form" id="login-form"><div class="eyebrow">YOUR WORKSPACE AWAITS</div><h2>Welcome back</h2><p>Sign in to see how your portfolio is doing.</p><div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" required autocomplete="username" placeholder="you@company.nl"></div><div class="field"><label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password"></div><div class="form-error" role="alert"></div><button class="button primary" type="submit">Sign in to Krein ${icon('arrow')}</button><div class="login-small">For staff. Tenants, owners and contractors sign in with the link from their invitation.</div></form></section></div>`;
