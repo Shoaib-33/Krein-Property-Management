@@ -248,3 +248,6 @@ button.pf-card:hover{box-shadow:0 6px 18px #0d352a17}
 
 /* dashboard: contracts ending soon (static/contract_ending.js) */
 .ce-panel{margin-bottom:23px}.ce-soon{color:var(--red);font-weight:600}
+
+.pf-rent-now.is-temp{background:#fdf6e7;border-radius:8px;padding:8px 10px}.pf-rent-now.is-temp small{color:#9a6a00;font-weight:600}
+.pf-temp-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;border-bottom:1px solid var(--line)}.pf-temp-row:last-of-type{border-bottom:0}.pf-temp-row small{flex-basis:100%;color:var(--muted)}.pf-temp-row .button{margin-left:auto}.pf-temp-note{font-size:11px;margin:8px 0 0}

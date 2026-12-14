@@ -166,9 +166,18 @@ window.kreinCases = (() => {
     const july = nx ? nx.date : '', letterBy = nx ? nx.letterBy : '';
     const daysLeft = nx ? Math.round((new Date(letterBy) - new Date(today())) / 864e5) : 999;
     const PS = {pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'green'], rejected: ['Rejected', 'gray']};
+    // a temporary rent (app/rent_override.py), e.g. during a Huurcommissie case: the invoices use it instead of the contract rent
+    const temp = rc ? (f.rent.temporary || []).filter(t => t.contract_id === rc.id) : [];
+    const tNow = temp.find(t => t.starts_on <= today() && (!t.ends_on || t.ends_on >= today()));
+    const tState = t => t.ends_on && t.ends_on < today() ? ['Ended', 'gray'] : t.starts_on > today() ? ['Planned', 'blue'] : ['Running now', 'amber'];
+    const tPeriod = t => `from ${day(t.starts_on)} ${t.ends_on ? 'until ' + day(t.ends_on) : 'until you stop it'}`;
+    const tempBlock = temp.length ? `<div class="panel-body pf-temp"><h3 class="pf-sub">Temporary rent</h3>${temp.map(t => `<div class="pf-temp-row">${badge(...tState(t))} <strong>${eur(t.basic_cents + t.service_cents)}</strong>
+        <span>${e(tPeriod(t))}</span><span>${e(t.reason)}</span>${t.note ? `<small>${e(t.note)}</small>` : ''}${canRent && !(t.ends_on && t.ends_on < today()) ? mb('Stop', `data-pf="temp-stop" data-id="${t.id}"`) : ''}</div>`).join('')}
+        <p class="muted pf-temp-note">The monthly invoices for these days use this amount instead of the contract rent. Invoices that were already made keep their amount.</p></div>` : '';
     const rentPanel = staff ? panel('Rent and indexation', 'The rent of the current contract, how it changed over the years, and the next increase.',
       !rc ? empty('No contract yet', 'The rent comes from the contract. Add the contract first.', '') :
-      `<div class="panel-body pf-rent"><div class="pf-rent-now"><small>Rent now</small><strong>${eur((rc.basic_cents || 0) + (rc.service_cents || 0))}</strong><span>basic ${eur(rc.basic_cents)} + service ${eur(rc.service_cents)} · ${e(rc.tenant_name)}</span></div>
+      `<div class="panel-body pf-rent">${tNow ? `<div class="pf-rent-now is-temp"><small>Rent now: temporary</small><strong>${eur(tNow.basic_cents + tNow.service_cents)}</strong><span>${e(tNow.reason)}</span> <span>${e(tNow.ends_on ? 'until ' + day(tNow.ends_on) : 'until you stop it')}</span> <span>${e('contract rent ' + eur((rc.basic_cents || 0) + (rc.service_cents || 0)))}</span></div>`
+        : `<div class="pf-rent-now"><small>Rent now</small><strong>${eur((rc.basic_cents || 0) + (rc.service_cents || 0))}</strong><span>basic ${eur(rc.basic_cents)} + service ${eur(rc.service_cents)} · ${e(rc.tenant_name)}</span></div>`}
         <div class="pf-rent-next ${next ? 'is-set' : daysLeft <= 60 ? 'is-due' : ''}">${next ? `<small>Next increase</small><strong>${eur(next.basic_cents + next.service_cents)}</strong><span>from ${e(day(next.effective_from))} ${badge(...(PS[next.status] || [next.status, 'gray']))}</span>`
           : !nx ? (rc.increase_from ? `<small>Next yearly increase</small><strong>—</strong><span>The contract ends before the next increase date.</span>`
             : `<small>Next yearly increase</small><strong>Not set</strong><span>Enter from when the rent may go up to get a reminder 2 months before.</span>`)
@@ -180,8 +189,9 @@ window.kreinCases = (() => {
           return [`<strong>${e(day(h.effective_from))}</strong>`, eur(h.basic_cents), eur(h.service_cents), `<span class="amount">${eur(tot)}</span>`,
             pt ? `<span class="${tot >= pt ? 'pf-up' : 'pf-down'}">${tot >= pt ? '+' : ''}${((tot - pt) / pt * 100).toFixed(1).replace('.', ',')}%</span>` : '<span class="muted">start</span>'];
         }), 'No rent history.')
+      + tempBlock
       + (props.length ? `<div class="panel-body"><h3 class="pf-sub">Proposed changes</h3>${props.map(x => `<div class="pf-prop">${badge(...(PS[x.status] || [x.status, 'gray']))} <strong>${eur(x.basic_cents + x.service_cents)}</strong> from ${e(day(x.effective_from))}<small>${e(x.reason || '')}</small></div>`).join('')}</div>` : '')
-      + (canRent ? `<div class="panel-body tf-more">${mb('Propose rent increase', `data-action="form" data-kind="rent_proposals" data-preset-contract="${rc.id}"`, true)}</div>` : '')) : '';
+      + (canRent ? `<div class="panel-body tf-more">${mb('Propose rent increase', `data-action="form" data-kind="rent_proposals" data-preset-contract="${rc.id}"`, true)}${['active', 'notice given'].includes(rc.status) ? mb('Set a temporary rent', `data-pf="temp-new" data-id="${rc.id}"`) : ''}</div>` : '')) : '';
 
     // ongoing cases (Lopende zaken): at the top of every tab, right below the home's details
     const C = window.kreinCases, allCases = f.cases || [];
@@ -454,6 +464,23 @@ window.kreinCases = (() => {
       formModal('Add a document to this case', [['file', 'Letter, decision or other document (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}]],
         async (data, fd) => { await api(`/api/property-cases/${el.dataset.id}/documents`, {method: 'POST', body: fd}); ui.file = null; load(); },
         {intro: 'The document is also listed under Documents of this home.', submit: 'Upload', success: 'Document added.'});
+    } else if (act === 'temp-new') {
+      const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id)); if (!c) return;
+      const first = today().slice(0, 8) + '01', euro = v => ((v || 0) / 100).toFixed(2);
+      formModal('Set a temporary rent', [
+        ['starts_on', 'From', 'date', {value: first < c.start_date ? c.start_date : first}],
+        ['ends_on', 'Until (optional)', 'date', {required: false, hint: 'Leave empty when you do not know yet, for example while the case runs. You can stop it later.'}],
+        ['basic_rent', 'Basic rent per month (€)', 'number', {value: euro(c.basic_cents)}],
+        ['service_charge', 'Service charges per month (€)', 'number', {value: euro(c.service_cents)}],
+        selectField('reason', 'Why', [['Huurcommissie case', 'Huurcommissie case'], ['Agreement with the tenant', 'Agreement with the tenant'], ['Other', 'Other']]),
+        ['note', 'Note (optional)', 'textarea', {wide: true, required: false, placeholder: 'For example: case number, or what was agreed'}]],
+        async data => { await api(`/api/contracts/${c.id}/rent-overrides`, {method: 'POST', body: data}); ui.file = null; load(); },
+        {intro: `For a while ${e(c.tenant_name)} pays another amount than the contract rent of ${eur((c.basic_cents || 0) + (c.service_cents || 0))}. The monthly invoices for these days use this amount, so the payment matches and the tenant is not shown as paying too little. Afterwards the contract rent applies again by itself.`,
+          submit: 'Save temporary rent', success: 'Temporary rent saved.'});
+    } else if (act === 'temp-stop') {
+      formModal('Stop the temporary rent', [['ends_on', 'Last day of the temporary rent', 'date', {value: today()}]],
+        async data => { const r = await api(`/api/rent-overrides/${el.dataset.id}/stop`, {method: 'POST', body: data}); ui.file = null; load(); toast(r.removed ? 'Temporary rent removed.' : 'Temporary rent stopped. The contract rent applies from the next day.'); },
+        {intro: 'From the next day the contract rent applies again. A day before it started removes it.', submit: 'Stop'});
     } else if (act === 'ctype' || act === 'index') {
       const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id)); if (!c || !window.kreinIndex) return;
       const done = () => { ui.file = null; load(); };

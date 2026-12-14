@@ -241,6 +241,8 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
         basic = Decimal(0)
         service = Decimal(0)
         versions = conn.execute('SELECT * FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (c['id'],)).fetchall()
+        from .rent_override import override_on, overrides_of
+        temporary, used = overrides_of(conn, c['id']), set()   # a temporary rent (e.g. a Huurcommissie case) goes before the contract rent
         for offset in range((end - start).days + 1):
             day = (start + timedelta(days=offset)).isoformat()
             r = None
@@ -249,6 +251,9 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
                     r = v
             if not r:
                 raise HTTPException(409, f'Contract #{c["id"]} has no rent history covering {day}.')
+            o = override_on(temporary, day)
+            if o:
+                r = o; used.add(o['reason'])
             basic += Decimal(r['basic_cents']) / last.day
             service += Decimal(r['service_cents']) / last.day
         b, s = int(basic.quantize(Decimal('1'), rounding=ROUND_HALF_UP)), int(service.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
@@ -258,6 +263,8 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
         if postal_line(c):   # the tenant gets post elsewhere: the bill goes there, the rented home stays the invoice's subject
             snapshot.update({'object': ', '.join(x for x in (c['property_name'], c['address']) if x), 'address': postal_line(c), 'postal_address': True})
         snapshot.update({'from': start.isoformat(), 'to': end.isoformat(), 'basic_cents': b, 'service_cents': s})
+        if used:
+            snapshot['temporary_rent'] = ', '.join(sorted(used))
         from .utility_statements import apply_adjustments, service_breakdown
         parts = service_breakdown(conn, c['property_id'], s, versions[-1]['service_cents'] if versions else 0)
         if parts:
@@ -2243,6 +2250,8 @@ from .doc_folders import router as doc_folders_router
 app.include_router(doc_folders_router)
 from .appointments import router as appointments_router
 app.include_router(appointments_router)
+from .rent_override import router as rent_override_router
+app.include_router(rent_override_router)
 from .password_reset import router as password_reset_router
 app.include_router(password_reset_router)
 from .contractor_agreements import router as contractor_agreements_router

@@ -239,6 +239,10 @@ def contract_rent(conn, property_id):
     v = conn.execute('SELECT basic_cents+service_cents FROM rent_versions WHERE contract_id=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1',
                      (c['id'], date.today().isoformat())).fetchone() \
         or conn.execute('SELECT basic_cents+service_cents FROM rent_versions WHERE contract_id=? ORDER BY effective_from LIMIT 1', (c['id'],)).fetchone()
+    from .rent_override import override_on, overrides_of
+    o = override_on(overrides_of(conn, c['id']), date.today().isoformat())   # a temporary rent counts as the rent for now
+    if o:
+        return c['id'], c['tenant'], o['basic_cents'] + o['service_cents']
     return c['id'], c['tenant'], (v[0] if v else None)
 
 

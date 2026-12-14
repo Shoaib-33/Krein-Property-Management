@@ -72,6 +72,7 @@ def property_file(property_id: int, user=Depends(current_user)):
                                  ORDER BY u.name''', (prop['company_id'], *CASE_TEAM))
             # rent and indexation: the rent history of each contract of this home, and proposed increases
             rent['history'] = rows(conn, f'SELECT r.contract_id,r.effective_from,r.basic_cents,r.service_cents FROM rent_versions r WHERE r.contract_id IN ({marks}) ORDER BY r.contract_id,r.effective_from', cids)
+            rent['temporary'] = rows(conn, f'SELECT id,contract_id,starts_on,ends_on,basic_cents,service_cents,reason,note FROM rent_overrides WHERE contract_id IN ({marks}) ORDER BY starts_on DESC', cids)
             rent['proposals'] = rows(conn, f'SELECT id,contract_id,effective_from,basic_cents,service_cents,reason,status,created_at FROM rent_proposals WHERE contract_id IN ({marks}) ORDER BY effective_from DESC,id DESC', cids)
         responsibilities, keys = [], []
         if staff:
