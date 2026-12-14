@@ -18,27 +18,7 @@
     opsGroup[1].unshift(['tenant-messages', 'Inbox', 'message']);
     opsGroup[1].unshift(['portal-inbox', 'Tickets', 'clipboard']);
   }
-  // One place for repairs: Maintenance leaves the menu for roles that see Tickets and becomes the "Board" view of Tickets.
-  const repairNav = opsGroup && opsGroup[1].find(n => n[0] === 'repairs');
-  const repairIdx = repairNav ? opsGroup[1].indexOf(repairNav) : -1;
-  const viewSwitch = active => `<div class="view-switch" role="tablist" aria-label="Ticket view"><button type="button" class="vs-btn ${active === 'list' ? 'active' : ''}" data-action="navigate" data-page="portal-inbox">${icon('clipboard')} Tickets</button><button type="button" class="vs-btn ${active === 'board' ? 'active' : ''}" data-action="navigate" data-page="repairs">${icon('wrench')} Repair board</button></div>`;
-  if (repairNav) {
-    const prevRepairs = typeof repairsPage === 'function' ? repairsPage : null;
-    const prevShell = render;
-    render = () => {
-      const unified = ['admin', 'manager'].includes(company().role || '');
-      const has = opsGroup[1].includes(repairNav);
-      if (unified && has) opsGroup[1].splice(opsGroup[1].indexOf(repairNav), 1);
-      if (!unified && !has) opsGroup[1].splice(Math.min(repairIdx, opsGroup[1].length), 0, repairNav);
-      prevShell();
-      if (unified && state.page === 'repairs') {
-        document.querySelector('.nav-item[data-page="portal-inbox"]')?.classList.add('active');
-        const main = document.getElementById('main'), h = main?.querySelector('.page-heading');
-        if (h && !main.querySelector(".view-switch")) h.insertAdjacentHTML('beforebegin', viewSwitch('board'));
-        const crumb = document.querySelector('.breadcrumb span'); if (crumb) crumb.textContent = 'Tickets';
-      }
-    };
-  }
+  // The repair board stays under Maintenance (its first page); Tickets is the list of conversations (boss, 14-12).
   const prevAllowed = allowedPage;
   allowedPage = page => PAGES.includes(page) ? ['admin', 'manager', 'property'].includes(company().role) : prevAllowed(page);
 
@@ -187,7 +167,9 @@
       const r = it.repair, closed = it.resolved;
       if (r.status === 'requested') return `${it.sla.late ? '<span class="ib-tag bad">First response late</span>' : ''}<span class="ib-tag">Repair request: waiting for your review</span>${button('Decline', 'noop', 'data-in="repair-decline"', '')}${button('Approve', 'noop', 'data-in="repair-approve"', 'primary')}`;
       if (r.review === 'declined') return `${badge('Declined', 'gray')}<span class="ib-tag">${e(r.review_note || '')}</span>`;
-      const sel = closed ? '' : `<select data-in-repair-status aria-label="Repair status">${REPAIR_STATUS.map(v => `<option ${v === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+      const RB = window.kreinRepairBoard;   // the same four steps as the repair board: New, Appointment made, Work in progress, Finished
+      const sel = closed || r.status === 'requested' ? '' : RB ? `<select data-in-repair-status aria-label="Repair status">${RB.COLS.map(([k, label]) => `<option value="${k}" ${k === RB.colOf(r) ? 'selected' : ''}>${e(label)}</option>`).join('')}</select>`
+        : `<select data-in-repair-status aria-label="Repair status">${REPAIR_STATUS.map(v => `<option ${v === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
       return `${it.sla.late ? '<span class="ib-tag bad">First response late</span>' : ''}${it.sla.overdue ? '<span class="ib-tag bad">Resolve-by passed</span>' : ''}${sel}${closed ? badge(r.status) + button('Reopen', 'noop', 'data-in="repair-reopen"', '') : (rows('work_orders').some(w => w.repair_id === r.id && !['completed', 'closed', 'cancelled'].includes(w.status)) ? `<span class="ib-tag ok">${e((byId('contractors', (rows('work_orders').find(w => w.repair_id === r.id && !['completed', 'closed', 'cancelled'].includes(w.status)) || {}).contractor_id) || {}).name || 'Contractor')} assigned</span>` : button('Assign contractor', 'noop', 'data-in="repair-assign"', '')) + button('Mark resolved…', 'noop', 'data-in="repair-complete"', 'primary')}`;
     }
     // request / complaint: talk in the thread, then close it with Mark resolved
@@ -224,7 +206,7 @@
     const sel = items.find(i => i.key === ui.selected);
     const top = inbox
       ? heading('Inbox', 'Personal conversations with your tenants. Anything a tenant reports, requests or complains about arrives under Tickets instead.', button('New message', 'staff-message-new', '', 'primary'), 'TENANTS')
-      : viewSwitch('list') + heading('Tickets', 'Every repair, request and complaint a tenant raises. Talk to the tenant inside the ticket and press Mark resolved when it is done.', button('Log a repair', 'form', 'data-kind="repairs"', 'primary'), 'TENANTS');
+      : heading('Tickets', 'Every repair, request and complaint a tenant raises. Talk to the tenant inside the ticket and press Mark resolved when it is done.', button('Log a repair', 'form', 'data-kind="repairs"', 'primary'), 'TENANTS');
     return top
       + `<div class="inbox ${sel ? 'has-sel' : ''}" id="inbox-root"><aside class="inbox-list"><div class="ib-tools"><label class="ib-search">${icon('search')}<input type="search" id="ib-search" placeholder="${inbox ? 'Search tenants and messages' : 'Search tickets and tenants'}" value="${e(ui.q)}" autocomplete="off"></label>
         ${types.length ? `<div class="ib-types"><button type="button" class="ib-type ${ui.type === 'all' ? 'active' : ''}" data-in="type" data-key="all">All types</button>${types.map(([t, n]) => `<button type="button" class="ib-type ${ui.type === t ? 'active' : ''}" data-in="type" data-key="${e(t)}">${e(t)} <span>${n}</span></button>`).join('')}</div>` : ''}<div class="ib-filters">${chips.map(([k, l, n]) => `<button type="button" class="ib-filter ${ui.filter === k ? 'active' : ''}" data-in="filter" data-key="${k}">${l}<span>${n}</span></button>`).join('')}</div></div>
@@ -335,6 +317,7 @@
   document.addEventListener('change', ev => {
     if (!onPage()) return;
     if (ev.target.id === 'ib-file') $('#ib-filename').textContent = ev.target.files[0] ? ev.target.files[0].name : '';
+    if (ev.target.matches('[data-in-repair-status]') && window.kreinRepairBoard) { const it = current(), to = ev.target.value; Promise.resolve(window.kreinRepairBoard.move(it.id, to)).catch(err => toast(err.message)); if (to === 'planned' || to === 'done') redraw(); return; }
     if (ev.target.matches('[data-in-repair-status]')) { const it = current(); api(`/api/repairs/${it.id}/status`, {method: 'POST', body: {status: ev.target.value}}).then(() => api(`/api/data?company_id=${state.company}`)).then(d => { state.data = d; redraw(); toast('Status updated. The tenant was notified.'); }).catch(err => { toast(err.message); redraw(); }); }
     if (ev.target.matches('[data-in-prio-filter]')) { ui.prio = ev.target.value; ui.limit = 40; redraw(); return; }
     if (ev.target.matches('[data-in-sort]')) { ui.sort = ev.target.value; redraw(); return; }

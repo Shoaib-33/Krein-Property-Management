@@ -102,7 +102,7 @@ async function refresh(){
 const navGroups=[
  ['WORKSPACE',[['overview','Overview','grid'],['properties','Properties','building'],['tenants','Tenants','users'],['contracts','Contracts','file']]],
  ['FINANCE',[['invoices','Invoices','file'],['payments','Payment verification','shield'],['arrears','Arrears','clock'],['deposits','Deposits','wallet'],['service','Service charges','chart'],['rent','Rent & valuations','chart']]],
- ['OPERATIONS',[['repairs','Maintenance','wrench'],['inspections','Inspections','clipboard'],['communications','Communications','message'],['portal-inbox','Tenant inbox','message'],['contractors','Contractors','wrench'],['documents','Documents','folder'],['tasks','Tasks & compliance','calendar']]],
+ ['OPERATIONS',[['repairs','Repair board','wrench'],['inspections','Inspections','clipboard'],['communications','Communications','message'],['portal-inbox','Tenant inbox','message'],['contractors','Contractors','wrench'],['documents','Documents','folder'],['tasks','Tasks & compliance','calendar']]],
  ['ADMINISTRATION',[['reports','Reports & audit','chart'],['settings','Settings','settings']]]
 ];
 function allowedPage(page){

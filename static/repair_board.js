@@ -1,5 +1,5 @@
 'use strict';
-/* The repair board (Tickets > Repair board): the tenant repair requests in four steps, as the office works them:
+/* The repair board (Maintenance, its first page, full screen): the tenant repair requests in four steps, as the office works them:
    New -> Appointment made -> Work in progress -> Finished. A card moves by dragging it to another column or with its
    "next step" button. Appointment made asks for the date (and who goes); Done asks for the report and a photo of the
    finished work, as before. Each repair keeps its internal notes and files; finished repairs stay in the home's
@@ -67,6 +67,10 @@
       + `<div class="rb"><div class="status-board">${cols}</div></div>`;
   };
 
+  // the board uses the whole screen, like a Salesforce kanban (boss, 14-12)
+  const baseShell = render;
+  render = (...a) => { const r = baseShell(...a); document.getElementById('main')?.classList.toggle('rb-page', state.page === 'repairs'); return r; };
+
   // ---- moving a card ----
   async function setStatus(id, body, msg) {
     await api(`/api/repairs/${id}/status`, {method: 'POST', body});
@@ -91,6 +95,8 @@
       }, {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}. The appointment shows on the card and in the calendar.`, submit: 'Save appointment', success: 'Moved to Appointment made.'});
     }
   }
+
+  window.kreinRepairBoard = {COLS, colOf, move};   // the ticket's status list uses the same four steps (inbox.js)
 
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-rb-move]');

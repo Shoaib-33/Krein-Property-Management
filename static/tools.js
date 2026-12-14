@@ -42,6 +42,8 @@
     else out.resolve = [`Due in ${days}d`, 'gray'];
     return out;
   }
+  let slaOpen = false;   // the folded deadlines on the repair board stay open after a refresh once opened
+  document.addEventListener('toggle', ev => { if (ev.target.matches && ev.target.matches('.sla-fold')) slaOpen = ev.target.open; }, true);
   function slaPanel() {
     const open = rows('repairs').filter(r => !['done', 'closed'].includes(r.status));
     if (!open.length || !company().role || company().role === 'inspector') return '';
@@ -50,8 +52,11 @@
     const tone = breached ? 'red' : risk ? 'amber' : 'green';
     const list = items.slice(0, 8).map(({r, s}) => [`<strong>${e(r.title)}</strong><small>${e(tenantFor(r.contract_id).name || '')} · ${e(propertyFor(r.contract_id).name || '')}</small>`, badge(r.urgency), badge(...s.response), badge(...s.resolve)]);
     const [eh, ed] = slaOf('Emergency'), [uh, ud] = slaOf('Urgent'), [rh, rd] = slaOf('Routine');
-    return panel('Response deadlines', `${breached} breached · ${risk} at risk · ${items.length - breached - risk} on track. Emergency ${eh}h/${ed}d, Urgent ${uh}h/${ud}d, Routine ${rh}h/${rd}d (first response / resolution).`,
+    const inner = panel('Response deadlines', `${breached} breached · ${risk} at risk · ${items.length - breached - risk} on track. Emergency ${eh}h/${ed}d, Urgent ${uh}h/${ud}d, Routine ${rh}h/${rd}d (first response / resolution).`,
       table(['Repair', 'Urgency', 'First response', 'Resolve by'], list), isManager() ? tool('Edit deadlines', 'sla-edit', '', 'small') : '').replace('class="panel"', `class="panel sla-panel ${tone}"`);
+    if (state.page !== 'repairs') return inner;
+    // on the repair board the deadlines are one line that opens on a click, so the board itself gets the screen (boss, 14-12)
+    return `<details class="sla-fold ${tone}"${slaOpen ? ' open' : ''}><summary>${icon('clock')}<strong>Response deadlines</strong><span>${breached} breached · ${risk} at risk · ${items.length - breached - risk} on track</span></summary>${inner}</details>`;
   }
 
   /* ---------- Automation ---------- */

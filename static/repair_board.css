@@ -1,5 +1,13 @@
 /* the repair board (static/repair_board.js): four columns New, Appointment made, Work in progress, Finished */
-.rb .status-board{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+.rb .status-board{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:16px}
+main.rb-page{max-width:none}
+.rb .rb-col{min-height:calc(100vh - 290px)}
+.sla-fold{margin-bottom:14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.sla-fold>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;font-size:12px;color:var(--muted);list-style:none}
+.sla-fold>summary::-webkit-details-marker{display:none}
+.sla-fold>summary strong{color:var(--ink)}.sla-fold>summary svg{width:15px;height:15px}
+.sla-fold.red>summary span{color:var(--red);font-weight:600}.sla-fold.amber>summary span{color:#a46a00;font-weight:600}
+.sla-fold[open]>summary{border-bottom:1px solid var(--line)}.sla-fold .panel{border:0;margin:0}
 .rb-col{transition:background .15s,outline-color .15s;outline:2px dashed transparent;outline-offset:-2px}
 .rb-col.rb-over{background:#e3eefb;outline-color:#6b9bd8}
 .rb-sub{font-size:11px;color:var(--muted);margin:-8px 0 12px}
