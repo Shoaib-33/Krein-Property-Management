@@ -87,7 +87,7 @@
       `<span class="mw-type mw-${i.type}">${e(i.label)}</span>`, i.pid ? `<a href="#" data-mw="home" data-id="${i.pid}">${e(i.home)}</a>` : e(i.home), `<strong>${e(i.title)}</strong><small>${e(i.sub)}</small>`,
       e(i.who || '—'), i.date && i.date < t ? `<span class="late-text">${e(day(i.date))}</span>` : e(day(i.date)), i.status, i.act]), 'No open work. Everything is done.')));
     const costs = w.costs.length || ui.type === 'cost' ? costPanel(w.costs, 'Costs awaiting approval', 'Decide who pays each cost. Approved costs for the tenant go on the next rent invoice; costs for the owner go on the owner statement.', true) : '';
-    const plans = panel('Recurring maintenance', 'Maintenance that comes back, such as the boiler service, smoke detectors and fire extinguishers. Add it on the home’s Technical tab.',
+    const plans = panel('Recurring maintenance', 'Maintenance that comes back, such as the boiler service, smoke detectors and fire extinguishers. Add it on the home’s Maintenance tab.',
       table(['Home', 'Maintenance', 'How often', 'Last done', 'Next', 'Supplier', ''], data.plans.filter(p => p.active).map(p => [`<a href="#" data-mw="home" data-id="${p.property_id}">${e(p.address || p.property_name)}</a>`,
         `<strong>${e(p.title)}</strong><small>${e(p.category)}</small>`, e(every(p.interval_months)), e(day(p.last_done)), p.next_due < t ? `<span class="late-text">${e(day(p.next_due))}</span>` : e(day(p.next_due)), e(p.contractor_name || '—'),
         canEdit() ? mb('Edit', `data-mw="plan-edit" data-id="${p.id}"`) : '']), 'No recurring maintenance yet. Open a home, go to Technical and add it there.'));

@@ -16,12 +16,12 @@
     ['vve', 'VvE', 'building', ['VvE']],
     ['deeds', 'Deeds & insurance', 'shield', ['Transfer deed', 'Deed of division', 'Insurance policy']],
     ['legal', 'Permits & legal', 'shield', ['Legal notice', 'Permit']],
-    ['general', 'General', 'folder', ['General', 'Owner upload']],
+    ['general', 'General', 'folder', ['General', 'Owner upload', 'Home photo']],
   ];
   const LABEL = {Contract: 'Rental agreement', 'Lease draft': 'Lease draft (to sign)', 'Rent increase': 'Rent increase letter', 'supplier invoice': 'Invoice', 'payment proof': 'Payment proof', 'deposit evidence': 'Deposit evidence',
     'Settlement letter': 'Year-end settlement', Valuation: 'Valuation / WOZ / points', 'Owner statement': 'Owner statement', 'Inspection report': 'Inspection report',
     'Maintenance report': 'Maintenance report', Quote: 'Quote', 'Contractor agreement': 'Contractor agreement', 'Energy label': 'Energy label', 'Sustainability report': 'Sustainability report',
-    VvE: 'VvE document', 'Transfer deed': 'Transfer deed', 'Deed of division': 'Deed of division', 'Insurance policy': 'Insurance policy', 'Legal notice': 'Legal letter', Permit: 'Permit', General: 'General document', 'Owner upload': 'From the owner', Huurcommissie: 'Huurcommissie letter'};
+    VvE: 'VvE document', 'Transfer deed': 'Transfer deed', 'Deed of division': 'Deed of division', 'Insurance policy': 'Insurance policy', 'Legal notice': 'Legal letter', Permit: 'Permit', General: 'General document', 'Owner upload': 'From the owner', 'Home photo': 'Photo of the home', Huurcommissie: 'Huurcommissie letter'};
   const MONEY = ['supplier invoice', 'payment proof', 'deposit evidence'];   // only the finance team and managers open these
   const byKind = new Map(CATS.flatMap(([k, , , kinds]) => kinds.map(x => [x.toLowerCase(), k])));
   const catOf = kind => byKind.get(String(kind || '').toLowerCase()) || 'general';

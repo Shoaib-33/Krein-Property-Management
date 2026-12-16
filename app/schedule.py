@@ -21,6 +21,8 @@ def period_amount(conn, contract, first, last):
     if end < start:
         return None
     versions = conn.execute('SELECT effective_from,basic_cents,service_cents FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (contract['id'],)).fetchall()
+    from .rent_override import override_on, overrides_of
+    temporary = overrides_of(conn, contract['id'])
     total = 0.0
     for offset in range((end - start).days + 1):
         day = (start + timedelta(days=offset)).isoformat()
@@ -30,6 +32,7 @@ def period_amount(conn, contract, first, last):
                 current = v
         if not current:
             return None
+        current = override_on(temporary, day) or current
         total += (current['basic_cents'] + current['service_cents']) / last.day
     return int(round(total))
 

@@ -3,7 +3,7 @@
    New -> Appointment made -> Work in progress -> Finished. A card moves by dragging it to another column or with its
    "next step" button. Appointment made asks for the date (and who goes); Done asks for the report and a photo of the
    finished work, as before. Each repair keeps its internal notes and files; finished repairs stay in the home's
-   Maintenance history (Technical tab). */
+   Maintenance history (Maintenance tab). */
 (() => {
   if (typeof repairsPage !== 'function') return;
   const OPEN_STATES = ['requested', 'received', 'triaged', 'reopened'];
@@ -61,7 +61,7 @@
       const asked = k === 'new' ? list.filter(r => r.status === 'requested').length : 0;
       return `<section class="board-column rb-col" data-rb-col="${k}"><h3>${e(title)}<span class="muted">${list.length}</span></h3><p class="rb-sub">${e(sub)}</p>${asked ? `<p class="rb-sub"><strong>To approve: ${asked}</strong></p>` : ''}
         ${list.map(r => card(r, k)).join('') || '<p class="subtitle rb-empty">Nothing here.</p>'}
-        ${k === 'done' && doneOld ? `<p class="rb-sub">Older finished repairs (${doneOld}) are in the Maintenance history of each home (Technical tab).</p>` : ''}</section>`;
+        ${k === 'done' && doneOld ? `<p class="rb-sub">Older finished repairs (${doneOld}) are in the Maintenance history of each home (Maintenance tab).</p>` : ''}</section>`;
     }).join('');
     return heading('Repair board', 'Every repair request from New to Finished. Drag a card to the next column, or use its button.', button('New repair request', 'form', 'data-kind="repairs"', 'primary'), 'MAINTENANCE')
       + `<div class="rb"><div class="status-board">${cols}</div></div>`;

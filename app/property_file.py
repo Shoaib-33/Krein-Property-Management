@@ -24,6 +24,61 @@ def rows(conn, sql, args=()):
     return [dict(r) for r in conn.execute(sql, args)]
 
 
+PHOTO_KIND = 'Home photo'
+NOT_PHOTO = f"NOT (d.kind='{PHOTO_KIND}' AND d.mime LIKE 'image/%')"
+MAX_PHOTOS = 40
+
+
+def home_money(conn, contracts, today):
+    """The money of a home at a glance: what the current tenant still has to pay, the next payment, the last payment, and
+    the invoices and payments of every contract of the home. Balances always come from the ledger."""
+    from .clock import late_cutoff
+    from .schedule import payment_schedule
+    live = next((c for c in contracts if c['status'] in ('active', 'notice given') and c['start_date'] <= today and (not c['end_date'] or c['end_date'] >= today)), None)
+    ids = [c['id'] for c in contracts] or [0]
+    marks = ','.join('?' for _ in ids)
+    invoices = rows(conn, f'''SELECT i.id,i.contract_id,i.number,i.period,i.due_date,i.total_cents,
+            (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id) balance_cents,
+            (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note') credit_cents,
+            (SELECT COALESCE(-SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind IN ('payment','reversal')) paid_cents
+            FROM invoices i WHERE i.contract_id IN ({marks}) AND i.released_at IS NOT NULL ORDER BY i.due_date DESC,i.id DESC''', ids)
+    payments = rows(conn, f'''SELECT l.id,l.invoice_id,i.contract_id,i.number,l.kind,-l.amount_cents amount_cents,COALESCE(b.booked_on,p.paid_on,substr(l.created_at,1,10)) paid_on,
+            CASE WHEN l.kind='reversal' THEN 'reversal' WHEN b.id IS NOT NULL THEN 'bank statement' WHEN l.proof_id IS NOT NULL THEN 'receipt' ELSE 'recorded by staff' END how
+            FROM ledger l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN payment_proofs p ON p.id=l.proof_id LEFT JOIN bank_bookings k ON k.ledger_id=l.id LEFT JOIN bank_lines b ON b.id=k.line_id
+            WHERE i.contract_id IN ({marks}) AND l.kind IN ('payment','reversal') ORDER BY 7 DESC,l.id DESC LIMIT 60''', ids)
+    late = late_cutoff()
+    for i in invoices:
+        i['late'] = i['balance_cents'] > 0 and i['due_date'] < late
+    coming = next((c for c in reversed(contracts) if c['status'] in ('active', 'notice given') and c['start_date'] > today), None)
+    shown = live or coming   # no tenant yet: the first invoice of the tenant who is coming
+    mine = [i for i in invoices if shown and i['contract_id'] == shown['id']]
+    ended = {c['id'] for c in contracts if c['status'] == 'ended' or (c['end_date'] and c['end_date'] < today)}
+    owed = lambda items: sum(i['balance_cents'] for i in items if i['balance_cents'] > 0)
+    from .rent_override import override_on, overrides_of
+    temp = override_on(overrides_of(conn, live['id']), today) if live else None
+    schedule = payment_schedule(conn, live) if live else {'due': None, 'next': None}
+    return {'contract_id': live['id'] if live else None, 'temporary_cents': temp['basic_cents'] + temp['service_cents'] if temp else None, 'open_cents': owed(mine), 'overdue_cents': owed([i for i in mine if i['late']]), 'earlier_cents': owed([i for i in invoices if i['contract_id'] in ended]), 'due': schedule['due'], 'next': schedule['next'],
+            'last': next((x for x in payments if x['kind'] == 'payment' and live and x['contract_id'] == live['id']), None), 'invoices': invoices[:60], 'payments': payments}
+
+
+@router.post('/api/properties/{property_id}/photos')
+async def add_photo(property_id: int, file: UploadFile = File(...), user=Depends(current_user)):
+    """A photo of the home itself; it stays with the home when tenants change. Removing goes through the documents."""
+    from .main import read_upload, save_document
+    with connect() as conn:
+        prop = record(conn, 'properties', property_id, user, STAFF)
+        if conn.execute(f'SELECT COUNT(*) FROM documents d WHERE d.property_id=? AND NOT ({NOT_PHOTO})', (property_id,)).fetchone()[0] >= MAX_PHOTOS:
+            raise HTTPException(422, f'A home can have at most {MAX_PHOTOS} photos.')
+    upload = await read_upload(file)
+    if not upload[1].startswith('image/'):
+        raise HTTPException(422, 'Only photos (JPEG, PNG or WebP) can be added here.')
+    with transaction() as conn:
+        doc_id = save_document(conn, prop['company_id'], None, user['id'], PHOTO_KIND, upload)
+        conn.execute('UPDATE documents SET property_id=? WHERE id=?', (property_id, doc_id))
+        audit(conn, user['id'], prop['company_id'], 'uploaded', 'document', doc_id, {'name': upload[3], 'property_id': property_id, 'photo': True})
+    return {'id': doc_id}
+
+
 @router.get('/api/properties/{property_id}/file')
 def property_file(property_id: int, user=Depends(current_user)):
     with connect() as conn:
@@ -48,8 +103,11 @@ def property_file(property_id: int, user=Depends(current_user)):
                 ORDER BY has_active DESC, t.name''', (property_id, prop['company_id'], property_id, *cids))
         money_kinds = '' if role in ('admin', 'manager', 'finance', 'landlord') else "AND d.kind NOT IN ('payment proof','supplier invoice','deposit evidence') "
         documents = rows(conn, f'''SELECT d.id,d.name,d.kind,d.contract_id,d.property_id,d.case_id,d.folder_id,d.created_at,u.name added_by FROM documents d LEFT JOIN users u ON u.id=d.created_by
-                WHERE d.company_id=? AND d.file_key<>'' AND (d.property_id=? OR d.contract_id IN ({marks})) {money_kinds}ORDER BY d.id DESC LIMIT 100''',
+                WHERE d.company_id=? AND d.file_key<>'' AND {NOT_PHOTO} AND (d.property_id=? OR d.contract_id IN ({marks})) {money_kinds}ORDER BY d.id DESC LIMIT 100''',
                          (prop['company_id'], property_id, *cids))
+        photos = rows(conn, f'SELECT d.id,d.name,d.created_at FROM documents d WHERE d.property_id=? AND NOT ({NOT_PHOTO}) ORDER BY d.id', (property_id,))
+        from .tenant_file import MONEY_ROLES
+        money = home_money(conn, contracts, today) if role in MONEY_ROLES else None
         if staff and prop.get('note_updated_by'):
             who = conn.execute('SELECT name FROM users WHERE id=?', (prop['note_updated_by'],)).fetchone()
             prop['note_updated_by_name'] = who['name'] if who else ''
@@ -82,7 +140,7 @@ def property_file(property_id: int, user=Depends(current_user)):
     return {'property': prop, 'contracts': contracts, 'tenants': tenants, 'documents': documents, 'staff': staff, 'doc_kinds': DOC_KINDS,
             'responsibilities': responsibilities, 'keys': keys,
             'utilities': utilities, 'settlements': settlements, 'statements': statements, 'service_cents': service_cents, 'cases': cases, 'rent': rent,
-            'case_team': team, 'case_kinds': CASE_KINDS}
+            'case_team': team, 'case_kinds': CASE_KINDS, 'photos': photos, 'money': money}
 
 
 @router.post('/api/properties/{property_id}/note')

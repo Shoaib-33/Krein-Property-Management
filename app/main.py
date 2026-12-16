@@ -1294,7 +1294,7 @@ async def upload_document(company_id: int = Form(...), kind: str = Form('General
 
 @app.get('/api/documents/{document_id}/file')
 def get_document(document_id: int, download: int = 0, user=Depends(current_user)):
-    with transaction() as conn:
+    with connect() as conn:
         doc = record(conn, 'documents', document_id, user, ('inspector','property','finance','manager','landlord'))
         role = authorize(conn, user, doc['company_id'], ('inspector','property','finance','manager','landlord'))
         if role == 'property' and doc['kind'] in ('payment proof','supplier invoice','deposit evidence'):
@@ -1306,7 +1306,9 @@ def get_document(document_id: int, download: int = 0, user=Depends(current_user)
             raise HTTPException(404, 'Record not found.')   # an inspector only opens files of the properties assigned to him
         if not doc['file_key']:
             raise HTTPException(404, 'This file was removed.')
-        audit(conn, user['id'], doc['company_id'], 'downloaded' if download else 'viewed', 'document', document_id, {})
+    if download or doc['kind'] != 'Home photo':   # the photos of a home show on its page every time it opens
+        with transaction() as conn:
+            audit(conn, user['id'], doc['company_id'], 'downloaded' if download else 'viewed', 'document', document_id, {})
     return FileResponse(db.DATA_DIR / 'uploads' / doc['file_key'], media_type=doc['mime'], filename=doc['name'], content_disposition_type='attachment' if download else 'inline')
 
 

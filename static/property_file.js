@@ -37,8 +37,11 @@ window.kreinCases = (() => {
   async function load() {
     if (ui.loading || !ui.id) return;
     ui.loading = true;
-    try { ui.file = await api(`/api/properties/${ui.id}/file`); } catch (err) { ui.file = {error: err.message}; }
+    const id = ui.id; let got;
+    try { got = await api(`/api/properties/${id}/file`); } catch (err) { got = {error: err.message}; }
     ui.loading = false;
+    if (ui.id !== id) return load();   // another home was opened in the meantime
+    ui.file = got;
     if (state.page === 'properties' && state.propertyView === ui.id) render();
   }
   const open = id => { state.page = 'properties'; state.propertyView = Number(id); ui.id = Number(id); ui.file = null; ui.tab = 'overview'; render(); scrollTo(0, 0); load(); };
@@ -53,7 +56,7 @@ window.kreinCases = (() => {
     if (f.error) return back + empty('Could not open this property', f.error);
     const p = f.property, role = company().role, staff = f.staff;
     const canContract = ['admin', 'manager', 'property'].includes(role), canPaper = canContract || role === 'landlord';
-    const live = f.contracts.find(c => ['active', 'notice given'].includes(c.status) && c.start_date <= today() && (!c.end_date || c.end_date >= today()));
+    const live = f.money ? f.contracts.find(c => c.id === f.money.contract_id) : f.contracts.find(c => ['active', 'notice given'].includes(c.status) && c.start_date <= today() && (!c.end_date || c.end_date >= today()));
 
     // header
     const specs = `<div class="pf-specs"><span>${e(p.kind)}</span><span>${icon('area')} ${e(p.area)} m²</span><span>${icon('home')} ${e(p.rooms)} rooms</span><span>${icon('leaf')} Label ${e(p.energy_label)}</span>${p.bag_id ? `<span>BAG ${e(p.bag_id)}</span>` : ''}</div>`;
@@ -193,7 +196,7 @@ window.kreinCases = (() => {
       + (props.length ? `<div class="panel-body"><h3 class="pf-sub">Proposed changes</h3>${props.map(x => `<div class="pf-prop">${badge(...(PS[x.status] || [x.status, 'gray']))} <strong>${eur(x.basic_cents + x.service_cents)}</strong> from ${e(day(x.effective_from))}<small>${e(x.reason || '')}</small></div>`).join('')}</div>` : '')
       + (canRent ? `<div class="panel-body tf-more">${mb('Propose rent increase', `data-action="form" data-kind="rent_proposals" data-preset-contract="${rc.id}"`, true)}${['active', 'notice given'].includes(rc.status) ? mb('Set a temporary rent', `data-pf="temp-new" data-id="${rc.id}"`) : ''}</div>` : '')) : '';
 
-    // ongoing cases (Lopende zaken): at the top of every tab, right below the home's details
+    // ongoing cases (Lopende zaken): on the overview, below the home, the rent and the photos
     const C = window.kreinCases, allCases = f.cases || [];
     const docsOf = k => f.documents.filter(d => d.case_id === k.id);
     const liveCases = allCases.filter(k => k.status !== 'completed'), doneCases = allCases.filter(k => k.status === 'completed');
@@ -215,15 +218,15 @@ window.kreinCases = (() => {
       ${liveCases.length ? caseTable(liveCases) : '<p class="pf-cases-none">No ongoing cases for this home.</p>'}
       ${doneCases.length ? `<div class="panel-body tf-more"><button type="button" class="button link" data-pf-done>${ui.showDone ? 'Hide' : 'Show'} completed cases (${doneCases.length})</button></div>${ui.showDone ? caseTable(doneCases) : ''}` : ''}</section>`;
 
-    // ---- the six tabs ----
-    const tab = ui.tab || 'overview';
+    // ---- the tabs ----
+    const tab = ui.tab === 'tenants' ? 'contracts' : ui.tab || 'overview';
     const cids = new Set(f.contracts.map(c => c.id));
     const repairs = rows('repairs').filter(r => cids.has(r.contract_id)).sort((a, b) => String(b.reported_on).localeCompare(String(a.reported_on)));
     const openRepairs = repairs.filter(r => !['done', 'closed', 'cancelled', 'declined'].includes(r.status));
     const W = window.kreinWork && ['admin', 'manager', 'property', 'finance'].includes(role) ? window.kreinWork.technical(f, role) : null;
-    const TABS = [['overview', 'Overview', 'grid', 0], ['tenants', 'Tenants', 'users', f.tenants.length], ['contracts', 'Contracts', 'file', f.contracts.length],
-      ['technical', 'Technical', 'wrench', openRepairs.length + (W ? W.openCount : 0)], ...(staff && window.kreinResp ? [['responsible', 'Responsibilities', 'shield', (f.responsibilities || []).length]] : []),
-      ['finance', 'Finances', 'wallet', 0], ['documents', 'Documents', 'folder', f.documents.length]];
+    const TABS = [['overview', 'Overview', 'grid', 0], ['finance', 'Rent & payments', 'wallet', 0], ['contracts', 'Tenant & contracts', 'users', 0],
+      ['technical', 'Maintenance', 'wrench', openRepairs.length + (W ? W.openCount : 0)], ['documents', 'Documents', 'folder', f.documents.length],
+      ...(staff && window.kreinResp ? [['responsible', 'Responsibilities', 'shield', 0]] : [])];
     const tabs = `<div class="pf-tabs" role="tablist">${TABS.map(([k, label, ic, n]) => `<button type="button" role="tab" class="pf-tab${tab === k ? ' active' : ''}" aria-selected="${tab === k}" data-pf-tab="${k}">${icon(ic)}${e(label)}${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</div>`;
 
     // Overview: the main facts of the home, and what is going on
@@ -235,7 +238,7 @@ window.kreinCases = (() => {
     const delBtn = state.me.developer ? actionBtn('Delete permanently', 'property-delete-permanent', p.id, 'small danger') : ['admin', 'manager', 'property'].includes(role) ? actionBtn('Delete home', 'property-delete', p.id, 'small danger') : '';
     const details = `<div class="pf-card"><div class="pf-card-head"><span class="kcard-icon">${icon('building')}</span><h3>Home details</h3></div><table class="pf-kv"><tbody>${kv.map(([k, v]) => `<tr><td>${e(k)}</td><td>${k === 'Status' ? v : e(v ?? '')}</td></tr>`).join('')}</tbody></table>
       ${staff ? `<div class="actions pf-card-acts">${mb('Edit details', 'data-pf="edit"')}${window.kreinBuildings && ['admin', 'manager', 'property'].includes(role) ? mb(bld.id ? 'Change complex or house' : 'Put in a complex or shared house', `data-bld="home" data-pid="${p.id}"`) : ''}${moveTargets().length && role === 'admin' ? mb('Move to another company', 'data-pf="move"') : ''}${delBtn}</div>` : ''}</div>`;
-    const tenantCard = go2('tenants', 'Tenant', 'users', resident ? `<p class="big">${e(resident.name)}</p>${resident.email ? `<p class="line">${icon('message')}${e(resident.email)}</p>` : ''}${resident.phone ? `<p class="line">${icon('info')}${e(resident.phone)}</p>` : ''}`
+    const tenantCard = go2('contracts', 'Tenant', 'users', resident ? `<p class="big">${e(resident.name)}</p>${resident.email ? `<p class="line">${icon('message')}${e(resident.email)}</p>` : ''}${resident.phone ? `<p class="line">${icon('info')}${e(resident.phone)}</p>` : ''}`
       : '<p class="muted">No tenant. This home is vacant.</p>');
     const lblCls = window.kreinHomes ? window.kreinHomes.labelClass(p.energy_label === 'Unknown' ? '' : p.energy_label) : 'n';
     const labelCard = go2('technical', 'Energy label', 'leaf', p.energy_label && p.energy_label !== 'Unknown'
@@ -248,7 +251,6 @@ window.kreinCases = (() => {
     const lastR = openRepairs[0];
     const repairCard = go2('technical', 'Open maintenance', 'wrench', openRepairs.length
       ? `${chip(openRepairs.length === 1 ? '1 report' : `${openRepairs.length} reports`, 'amber')}<p><strong>${e(lastR.title)}</strong></p><p>${badge(lastR.status)}</p><p>Deadline: ${e(day(lastR.due_date))}</p>` : `${chip('None', 'gray')}<p>No open maintenance reports.</p>`);
-    const overview = `<div class="pf-grid"><div class="pf-col">${details}</div><div class="pf-col">${tenantCard}${labelCard}</div><div class="pf-col">${contractCard}${repairCard}</div></div>`;
 
     // Technical: maintenance, energy label, utilities and meters, inspections
     const RS = {received: 'blue', 'in progress': 'blue', planned: 'blue', done: 'green', closed: 'gray'};
@@ -264,34 +266,63 @@ window.kreinCases = (() => {
       `<strong>${e(x.kind)}</strong>`, e(day(x.inspected_on)), badge(x.status), `<button type="button" class="button small" data-action="inspection-detail" data-id="${x.id}">Open</button>`]), 'No inspections yet.')
       + (canOps && live ? `<div class="panel-body tf-more">${mb('New inspection', `data-action="form" data-kind="inspections" data-preset-contract="${live.id}"`, true)}</div>` : ''));
 
-    // Finances: rent invoiced and received for this home
-    const money_ = ['admin', 'manager', 'finance'].includes(role);
-    const invs = rows('invoices').filter(i => cids.has(i.contract_id) && i.released_at).sort((a, b) => String(b.period).localeCompare(String(a.period)));
-    const year = today().slice(0, 4), thisYear = invs.filter(i => String(i.period).startsWith(year));
-    const billed = thisYear.reduce((t, i) => t + i.total_cents, 0), openNow = invs.reduce((t, i) => t + Math.max(0, balance(i)), 0);
-    const received = billed - thisYear.reduce((t, i) => t + Math.max(0, balance(i)), 0);
-    const yearRent = live && live.basic_cents != null ? ((live.basic_cents || 0) + (live.service_cents || 0)) * 12 : null;
-    const figs = [['Invoiced in ' + year, eur(billed), 'k-blue', 'file'], ['Received in ' + year, eur(received), 'k-green', 'wallet'], ['Open now', eur(openNow), openNow ? 'k-red' : 'k-green', 'clock'], ['Rent per year', yearRent != null ? eur(yearRent) : '—', 'k-violet', 'chart']];
-    const fin = !money_ ? panel('Finances', '', '<p class="pf-coming">Only the finance team and managers see the finances of a home.</p>') :
-      `<div class="kcards">${figs.map(([t, v, tone, ic]) => `<div class="kcard ${tone}"><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(t)}</span><span class="kcard-value pf-money">${e(v)}</span></span></div>`).join('')}</div>`
-      + panel('Invoices of this home', 'The rent invoices of every contract of this home.', table(['Invoice', 'Month', 'Tenant', 'Amount', 'Still open', ''], invs.slice(0, 24).map(i => [
-        `<strong>${e(i.number)}</strong>`, e(new Intl.DateTimeFormat('en-GB', {month: 'long', year: 'numeric'}).format(new Date(i.period + '-01T12:00:00'))), e((f.contracts.find(c => c.id === i.contract_id) || {}).tenant_name || ''), `<span class="amount">${eur(i.total_cents)}</span>`,
-        balance(i) > 0 ? `<strong class="late-text">${eur(balance(i))}</strong>` : badge('Paid', 'green'), `<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">Open</button>`]), 'No invoices yet.'))
+    // ---- the money of this home, at the top of the page (app/property_file.py home_money)
+    const M = f.money, box = (label, value, foot, act = '') => `<div class="stat"><div class="stat-top">${e(label)}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div>${act ? `<div class="stat-act">${act}</div>` : ''}</div>`;
+    const tempCents = M ? M.temporary_cents : live && tNow ? tNow.basic_cents + tNow.service_cents : null;
+    const changeRent = canRent && staff && live ? mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${live.id}"`) : '';
+    const pay = canRent && M && M.due ? mb('Record payment', `data-action="staff-proof" data-id="${M.due.invoice_id}"`) : '';
+    const earlier = M && M.earlier_cents > 0 ? `<span class="late-text">${eur(M.earlier_cents)}</span> <span>from earlier tenants</span>` : '';
+    const figures = `<div class="summary-grid tf-stats pf-figures">
+      ${box('Rent per month', live && live.basic_cents != null ? eur(tempCents ?? (live.basic_cents || 0) + (live.service_cents || 0)) : '—', !live ? (nextC ? `<span>Contract starts ${e(day(nextC.start_date))}</span>` : '<span>No running contract</span>')
+        : tempCents != null ? '<span>Temporary rent</span>' : `<span>basic ${eur(live.basic_cents)} + service ${eur(live.service_cents)}</span>`, live ? changeRent : canPaper && !nextC ? mb('Add contract', 'data-pf="contract"', true) : '')}
+      ${!M ? '' : box('Outstanding', `<span class="${M.open_cents ? 'late-text' : ''}">${eur(M.open_cents)}</span>`, (M.overdue_cents ? `<span class="late-text">${eur(M.overdue_cents)} overdue</span>` : M.open_cents ? '<span>Not overdue yet</span>' : live ? '<span>Everything is paid</span>' : '<span>No open invoices</span>') + (earlier ? `<br>${earlier}` : ''), mb('View invoices', 'data-pf-tab="finance"'))}
+      ${!M || !live ? '' : box('To pay now', M.due ? eur(M.due.amount_cents) : 'Nothing due', M.due ? `<span>${e(dateLabel(M.due.date))}</span> · ${M.due.overdue ? `<span class="late-text">${-M.due.days} days late</span>` : M.due.days > 0 ? `<span>in ${M.due.days} days</span>` : '<span>due now</span>'}` : '<span>Up to date</span>', pay)
+        + box('Last payment', M.last ? eur(M.last.amount_cents) : '—', M.last ? `<span>${e(dateLabel(M.last.paid_on))}</span> · <span>${e(M.last.how)}</span>` : '<span>No payment yet</span>')
+        + box('Next payment', M.next ? e(dateLabel(M.next.date)) : '—', M.next ? `<span>${eur(M.next.amount_cents)}</span>` : '<span>No further payments scheduled</span>')}
+    </div>`;
+
+    // Overview, middle: the rent, how it changed, and when it goes up
+    const rr = rc && rc.basic_cents == null && hist.length ? hist[0] : rc;   // a contract that still has to start: its first rent
+    const back3 = hist.slice().reverse().slice(0, 4);
+    const rentCard = !staff ? '' : `<div class="pf-card"><div class="pf-card-head"><span class="kcard-icon">${icon('wallet')}</span><h3>${e(live || !rc ? 'Rent' : rc.start_date > today() ? 'Agreed rent' : 'Last rent')}</h3></div>${rc && !live ? `<p class="muted">${rc.start_date > today() ? `<span>Contract starts ${e(day(rc.start_date))}</span>` : '<span>No running contract</span>'}</p>` : ''}${!rc ? '<p class="muted">The rent comes from the contract. Add the contract first.</p>' : `
+      <table class="pf-kv"><tbody><tr><td>Basic rent</td><td>${eur(rr.basic_cents)}</td></tr><tr><td>Service costs</td><td>${eur(rr.service_cents)}</td></tr><tr><td>Total per month</td><td><strong>${eur((rr.basic_cents || 0) + (rr.service_cents || 0))}</strong></td></tr>
+        ${tNow ? `<tr><td>Temporary rent</td><td><strong>${eur(tNow.basic_cents + tNow.service_cents)}</strong> <small>${e(tNow.ends_on ? 'until ' + day(tNow.ends_on) : 'until you stop it')}</small></td></tr>` : ''}
+        ${live ? `<tr><td>Next increase</td><td>${next ? `<strong>${e(day(next.effective_from))}</strong> <small>${eur(next.basic_cents + next.service_cents)}</small>` : nx ? `<strong>${e(day(july))}</strong> <small>letter by ${e(day(letterBy))}</small>` : '<span class="muted">Not set</span>'}</td></tr>` : ''}</tbody></table>
+      <h4 class="pf-mini">Rent history</h4><ul class="pf-hist">${back3.map((h, i, arr) => { const tot = h.basic_cents + h.service_cents, pv = arr[i + 1] || hist.slice().reverse()[i + 1], pt = pv ? pv.basic_cents + pv.service_cents : 0;
+        return `<li><span>${e(day(h.effective_from))}</span><b>${eur(tot)}</b>${pt ? `<em class="${tot >= pt ? 'pf-up' : 'pf-down'}">${tot >= pt ? '+' : ''}${((tot - pt) / pt * 100).toFixed(1).replace('.', ',')}%</em>` : '<em>start</em>'}</li>`; }).join('')}</ul>`}
+      <div class="actions pf-card-acts">${changeRent}${rc ? mb('All about the rent', 'data-pf-tab="finance"') : ''}</div></div>`;
+
+    // photos of the home itself
+    const photos = f.photos || [], addPhoto = staff ? `<label class="button small primary pf-photo-add">${icon('plus')}<span>Add photos</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple data-pf-photos hidden></label>` : '';
+    const gallery = `<section class="panel pf-photos"><div class="panel-header"><div><h2>Photos of the home</h2><p>${photos.length ? `<span>${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}</span>` : 'No photos yet. They stay with the home when the tenant changes.'}</p></div><div class="actions">${addPhoto}</div></div>
+      ${photos.length ? `<div class="pf-photo-grid">${photos.map(x => `<button type="button" data-pf="photo" data-id="${x.id}" aria-label="${e(x.name)}"><img src="/api/documents/${x.id}/file" alt="${e(x.name)}" loading="lazy"></button>`).join('')}</div>` : ''}</section>`;
+
+    // Rent & payments
+    const year = today().slice(0, 4), invs = M ? M.invoices : [], thisYear = invs.filter(i => String(i.period).startsWith(year));
+    const billed = thisYear.reduce((t, i) => t + i.total_cents + i.credit_cents, 0), received = thisYear.reduce((t, i) => t + i.paid_cents, 0);
+    const who = id => e((f.contracts.find(c => c.id === id) || {}).tenant_name || '');
+    const IS = i => i.balance_cents <= 0 ? (i.paid_cents <= 0 && i.credit_cents < 0 ? badge('Credited', 'gray') : badge('Paid', 'green')) : i.late ? badge('Overdue', 'red') : i.paid_cents > 0 ? badge('Partly paid', 'amber') : badge('Unpaid', 'amber');
+    const fin = !M ? panel('Payments', '', '<p class="pf-coming">Only the finance team and managers see the payments of a home.</p>')
+      : panel('Invoices of this home', `Invoiced in ${year}: ${eur(billed)} · received: ${eur(received)}`, table(['Month', 'Tenant', 'Amount', 'Still open', 'Status', ''], invs.slice(0, 24).map(i => [
+        `<strong>${e(new Intl.DateTimeFormat(document.documentElement.lang === 'nl' ? 'nl-NL' : 'en-GB', {month: 'long', year: 'numeric'}).format(new Date(i.period + '-01T12:00:00')))}</strong><small>${e(i.number)}</small>`, who(i.contract_id), `<span class="amount">${eur(i.total_cents)}</span>`,
+        i.balance_cents > 0 ? `<strong class="late-text">${eur(i.balance_cents)}</strong>` : '—', IS(i), `<div class="actions">${canRent && i.balance_cents > 0 ? mb('Record payment', `data-action="staff-proof" data-id="${i.id}"`) : ''}<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">Open</button></div>`]), 'No invoices yet.'))
+      + panel('Payments received', '', table(['Date', 'Tenant', 'Amount', 'Invoice', 'How'], M.payments.slice(0, 24).map(x => [e(dateLabel(x.paid_on)), who(x.contract_id), `<strong class="${x.amount_cents < 0 ? 'late-text' : ''}">${eur(x.amount_cents)}</strong>`, e(x.number), e(x.how)]), 'No payments yet.'))
       + (window.kreinWork ? window.kreinWork.finance(f, role, received) : '')
       + (window.kreinRentHistory ? window.kreinRentHistory.panel(p.id) : '');   // missing and short months from the rent workbook (static/rent_baseline.js)
 
+    const mail = staff && window.kreinMail ? window.kreinMail.panel(p.id) : '';   // the emails about this home (static/mailbox.js)
+    const complete = staff && window.kreinComplete ? window.kreinComplete.panel(p.id) : '';   // what this home still lacks (static/completeness.js)
+    const overview = `<div class="pf-grid"><div class="pf-col">${rentCard}${staff ? '' : details}</div><div class="pf-col">${tenantCard}${contractCard}${repairCard}</div><div class="pf-col">${staff ? details : ''}${labelCard}</div></div>
+      <div class="pf-below">${gallery}${cases}${note}${complete}${mail}</div>`;
     const body = {
       overview,
-      tenants,
-      contracts: `<div class="section-stack">${contracts}${rentPanel}</div>`,
-      technical: `<div class="section-stack">${staff && window.kreinKeys ? window.kreinKeys.panel(f, role) : ''}${W ? W.jobs + W.plans : ''}${maint}${W ? W.history : ''}${energy}${utilities}${inspections}</div>`,
-      finance: `<div class="section-stack">${fin}${letters}</div>`,
+      contracts: `<div class="section-stack">${tenants}${contracts}</div>`,
+      technical: `<div class="section-stack">${W ? W.jobs + W.plans : ''}${maint}${W ? W.history : ''}${inspections}${staff && window.kreinKeys ? window.kreinKeys.panel(f, role) : ''}${energy}${utilities}</div>`,
+      finance: `<div class="section-stack">${rentPanel}${fin}${letters}</div>`,
       documents: docs,
       responsible: staff && window.kreinResp ? window.kreinResp.tab(f, role) : '',
     }[tab] || overview;
-    const mail = staff && window.kreinMail ? window.kreinMail.panel(p.id) : '';   // the emails about this home (static/mailbox.js)
-    const complete = staff && window.kreinComplete ? window.kreinComplete.panel(p.id) : '';   // what this home still lacks (static/completeness.js)
-    return head + cases + note + complete + mail + tabs + body;
+    return head + figures + tabs + body;
   }
 
   const baseRender = renderPage;
@@ -485,6 +516,9 @@ window.kreinCases = (() => {
       const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id)); if (!c || !window.kreinIndex) return;
       const done = () => { ui.file = null; load(); };
       if (act === 'ctype') window.kreinIndex.chooseType(c, done); else window.kreinIndex.propose(c, done);
+    } else if (act === 'photo') {
+      const x = (ui.file.photos || []).find(y => y.id === Number(el.dataset.id)); if (!x) return;
+      modal('Photo of the home', `<img class="pf-photo-big" src="/api/documents/${x.id}/file" alt="${e(x.name)}"><div class="modal-footer"><a class="button small" href="/api/documents/${x.id}/file?download=1">Download</a>${window.kreinDocs ? window.kreinDocs.removeBtn(x) : ''}</div>`);
     } else if (act === 'upload') {
       const folders = window.kreinFolders ? window.kreinFolders.options(p.id) : [];
       formModal('Upload a document for this home', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}], selectField('kind', 'Type', ui.file.doc_kinds || ['General'], {value: el.dataset.docKind || 'General'}),
@@ -493,6 +527,28 @@ window.kreinCases = (() => {
         {intro: 'The type is suggested from the file name. The document stays with this home, also when the tenant changes. Do not upload identity documents or citizen service numbers.', submit: 'Upload', success: 'Document uploaded.'});
       if (window.kreinDocs) window.kreinDocs.enhanceForm(ui.file.doc_kinds, el.dataset.docKind);
     }
+  });
+  // photos of the home: made smaller in the browser first, then sent one by one
+  async function shrink(file) {
+    try {
+      const img = await createImageBitmap(file, {imageOrientation: 'from-image'}), k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85));
+      return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg'}) : file;
+    } catch { return file; }   // the server checks the file and says what is wrong
+  }
+  document.addEventListener('change', async ev => {
+    const inp = ev.target.closest('[data-pf-photos]');
+    if (!inp || !ui.file || !ui.file.property) return;
+    const pid = ui.file.property.id, files = [...inp.files], lbl = inp.closest('label'); let done = 0, wrong = '';
+    lbl.classList.add('busy'); inp.disabled = true;
+    for (const x of files) {
+      try { const fd = new FormData(); fd.append('file', await shrink(x)); await api(`/api/properties/${pid}/photos`, {method: 'POST', body: fd}); done++; }
+      catch (err) { wrong = err.message; }
+    }
+    if (ui.id === pid) { ui.file = null; load(); }
+    toast(wrong || (done === 1 ? 'Photo added.' : 'Photos added.'));
   });
   // another page in the menu closes the open property
   document.addEventListener('click', ev => { const nav = ev.target.closest('.nav-item[data-page]'); if (nav) state.propertyView = null; }, true);

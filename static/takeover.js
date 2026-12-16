@@ -76,7 +76,7 @@
     const cell = (t, yr) => { const p = rate(t, yr); return `${p == null ? '<span class="muted">—</span>' : `<strong>${e(pct(p))}</strong>`}${edit ? ` <button type="button" class="button link" data-ix="rate" data-type="${t}" data-year="${yr}">${p == null ? 'Set' : 'Change'}</button>` : ''}`; };
     return datesPanel() + panel('Indexation per contract type', 'The percentage per contract type and year, used when you propose the yearly increase.',
       table(['Contract type', 'Running contracts', `Increase in ${years[0]}`, `Increase in ${years[1]}`], Object.entries(TYPES).map(([t, label]) => [`<strong>${e(label)}</strong>`, e(counts[t]), cell(t, years[0]), cell(t, years[1])]))
-      + (unset ? `<div class="panel-body"><p class="modal-note">${e(`${unset} running contracts have no type yet. Set the type on the home's Contracts tab.`)}</p></div>` : ''));
+      + (unset ? `<div class="panel-body"><p class="modal-note">${e(`${unset} running contracts have no type yet. Set the type on the home's Rent & payments tab.`)}</p></div>` : ''));
   }
 
   // ---- Rent & valuations: from when the rent of each running contract may go up (the reminder comes 2 months before) ----
