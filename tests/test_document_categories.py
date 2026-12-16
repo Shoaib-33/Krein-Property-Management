@@ -68,6 +68,28 @@ class DocumentCategoryTests(unittest.TestCase):
             p = self.login(has_property_role[0])
             self.assertEqual(up(p, 'supplier invoice').status_code, 403)
 
+    def test_remove_a_certificate_but_keep_evidence(self):
+        h = self.login('manager@krein.local')
+        with db.connect() as conn:
+            c = dict(conn.execute("SELECT id,property_id FROM contracts WHERE company_id=1 AND status='active' ORDER BY id LIMIT 1").fetchone())
+        r = self.client.post(f"/api/properties/{c['property_id']}/energy-label", headers=h, data={'label': 'B', 'issued_on': '2024-01-01'}, files={'file': ('label.pdf', PDF, 'application/pdf')})
+        self.assertEqual(r.status_code, 200, r.text)
+        with db.connect() as conn:
+            doc = conn.execute('SELECT energy_label_doc_id FROM properties WHERE id=?', (c['property_id'],)).fetchone()[0]
+        self.assertTrue(doc)
+        r = self.client.delete(f'/api/documents/{doc}', headers=h)
+        self.assertEqual(r.status_code, 200, r.text)
+        with db.connect() as conn:
+            home = conn.execute('SELECT energy_label,energy_label_doc_id FROM properties WHERE id=?', (c['property_id'],)).fetchone()
+            self.assertEqual((home[0], home[1]), ('B', None))   # the label itself stays
+        # a file that proves a deposit stays, and the message says what it belongs to
+        proof = self.client.post('/api/documents', headers=h, data={'company_id': '1', 'kind': 'deposit evidence', 'contract_id': str(c['id'])}, files={'file': ('borg.pdf', PDF, 'application/pdf')}).json()['id']
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO deposit_events(company_id,contract_id,kind,amount_cents,status,reason,document_id,created_by,created_at) VALUES(1,?,'received',100,'approved','x',?,1,?)", (c['id'], proof, db.now()))
+        r = self.client.delete(f'/api/documents/{proof}', headers=h)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('a deposit', r.json()['detail'])
+
 
 if __name__ == '__main__':
     unittest.main()

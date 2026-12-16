@@ -109,6 +109,9 @@
   const catCell = d => { const c = CATS.find(x => x[0] === catOf(d.kind)); return `<span class="doc-cat c-${c[0]}">${e(c[1])}</span>`; };
   const fileBtns = d => `<a class="button small" href="/api/documents/${d.id}/file" target="_blank" rel="noopener">View</a><a class="button small doc-dl" href="/api/documents/${d.id}/file?download=1" title="Download" aria-label="Download">${icon('down')}</a>`;
 
+  // also on a home and on a tenant; the name travels along because an old document is not in the workspace lists
+  const removeBtn = d => ['admin', 'manager', 'property'].includes(company().role) ? button('Remove', 'document-remove', `data-id="${d.id}" data-name="${e(d.name)}"`, 'danger small') : '';
+
   // ---- the Documents page ----
   function page() {
     const role = company().role, canUpload = ['admin', 'manager', 'property', 'finance', 'landlord'].includes(role);
@@ -120,7 +123,7 @@
       return [nameCell(d), catCell(d),
         h ? `<button type="button" class="link-button" data-docs-home="${h.id}">${e(h.address || h.name)}</button>${t && t.name ? `<small>${e(t.name)}</small>` : ''}` : t && t.name ? e(t.name) : '<span class="muted">Company</span>',
         `${dateLabel(d.created_at)}<small>${(d.size || 0) >= 1048576 ? ((d.size || 0) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((d.size || 0) / 1024)) + ' KB'}</small>`,
-        `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${['admin', 'manager', 'property'].includes(role) ? actionBtn('Remove', 'document-remove', d.id, 'danger small') : ''}</div>`];
+        `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${removeBtn(d)}</div>`];
     };
     return H + `<section class="panel docs-panel">${window.kreinDocs.list('all', docs, ['Document', 'Category', 'Home / tenant', 'Added', ''], cols, 'Upload rental agreements, invoices, energy labels, VvE papers and more.')}
       <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 10 MB each. Do not upload identity documents or citizen service numbers.</p></section>`;
@@ -162,5 +165,5 @@
     if (box) { box.innerHTML = body(id); if (window.kreinTranslate) window.kreinTranslate(box); }
   });
 
-  window.kreinDocs = {CATS, catOf, label, suggest, enhanceForm, list, nameCell, catCell, fileBtns};
+  window.kreinDocs = {CATS, catOf, label, suggest, enhanceForm, list, nameCell, catCell, fileBtns, removeBtn};
 })();

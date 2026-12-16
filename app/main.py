@@ -1310,6 +1310,14 @@ def get_document(document_id: int, download: int = 0, user=Depends(current_user)
     return FileResponse(db.DATA_DIR / 'uploads' / doc['file_key'], media_type=doc['mime'], filename=doc['name'], content_disposition_type='attachment' if download else 'inline')
 
 
+DOCUMENT_LINKS = (('properties', 'energy_label_doc_id'), ('property_responsibilities', 'document_id'))
+DOCUMENT_USED_IN = {'payment_proofs': 'a payment', 'deposit_events': 'a deposit', 'lease_offers': 'a signed contract', 'contract_signature_requests': 'a signed contract',
+                    'cost_lines': 'a cost or invoice', 'property_costs': 'a cost or invoice', 'owner_expenses': 'a cost or invoice', 'inspections': 'an inspection', 'repairs': 'a repair',
+                    'repair_updates': 'a repair', 'work_orders': 'a repair', 'maintenance_jobs': 'a repair', 'portal_messages': 'a message', 'utility_statements': 'a year-end settlement',
+                    'published_statements': 'a year-end settlement', 'valuations': 'a valuation', 'contractors': 'a contractor agreement', 'contractor_offers': 'a contractor agreement',
+                    'contractor_agreement_submissions': 'a contractor agreement', 'owner_documents': 'the documents shared with the owner', 'requests': 'a message'}
+
+
 @app.delete('/api/documents/{document_id}')
 def delete_document(document_id: int, user=Depends(current_user)):
     with transaction() as conn:
@@ -1318,12 +1326,16 @@ def delete_document(document_id: int, user=Depends(current_user)):
         # financial, maintenance, inspection or compliance records stays immutable.
         references = []
         for table, column in db.tables_referencing(conn, 'documents'):
-            if table in ('documents', 'shared_documents') or table in references:
+            if table in ('documents', 'shared_documents') or table in references or (table, column) in DOCUMENT_LINKS:
                 continue
             if conn.execute(f'SELECT 1 FROM {table} WHERE {column}=? LIMIT 1', (document_id,)).fetchone():
                 references.append(table)
         if references:
-            raise HTTPException(409, 'This document is attached to a saved record and cannot be removed. Revoke tenant sharing instead.')
+            where = next((DOCUMENT_USED_IN[t] for t in references if t in DOCUMENT_USED_IN), 'a saved record')
+            raise HTTPException(409, f'This document cannot be removed: it is part of {where}. You can stop sharing it with the tenant.')
+        # only a pointer to the file (the home's energy label certificate, the source of a responsibility): the record stays, without the file
+        for table, column in DOCUMENT_LINKS:
+            conn.execute(f'UPDATE {table} SET {column}=NULL WHERE {column}=?', (document_id,))
         conn.execute('DELETE FROM shared_documents WHERE document_id=?', (document_id,))
         conn.execute('DELETE FROM documents WHERE id=? AND company_id=?', (document_id, doc['company_id']))
         audit(conn, user['id'], doc['company_id'], 'deleted', 'document', document_id, {'name': doc['name'], 'sha256': doc['sha256']})
@@ -1598,13 +1610,27 @@ def end_contract(contract_id: int, data: dict, user=Depends(current_user)):
                              'AND c.start_date<=? AND (c.end_date IS NULL OR c.end_date>=?) ORDER BY c.start_date LIMIT 1', (c['property_id'], contract_id, end, c['start_date'])).fetchone()
         if clash:
             raise HTTPException(409, f'The unit is let to {clash["name"]} from {clash["start_date"]}. Choose an end date before that.')
-        # invoices after the end date block it, unless they were fully credited (a credit note cancels them)
-        month_end = end[-2:] == str(calendar.monthrange(int(end[:4]), int(end[5:7]))[1])
-        later = [r for r in conn.execute("SELECT i.number,i.period,i.total_cents+COALESCE((SELECT SUM(l.amount_cents) FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note'),0) net FROM invoices i WHERE i.contract_id=?", (contract_id,))
-                 if (r['period'] > end[:7] or (r['period'] == end[:7] and not month_end)) and r['net'] > 0]
-        if later:
-            raise HTTPException(409, f'Invoice {later[0]["number"]} ({later[0]["period"]}) covers days after this end date. Credit it first (Invoices > Manage > Credit note), then record the end date.')
-        conn.execute('UPDATE contracts SET end_date=?,status=? WHERE id=?', (end, 'ended' if end <= local_today().isoformat() else 'notice given', contract_id))
+        # invoices for days after the end date block it, unless those days were credited; an admin clears them here in one step
+        from .contract_end import after_end, blockers, clear_invoices, paid_message
+        items = after_end(conn, contract_id, end)
+        blocked, again = blockers(items), None
+        if blocked:
+            first = blocked[0]
+            if data.get('credit_invoices') is not True:
+                raise HTTPException(409, f'Invoice {first["number"]} ({first["period"]}) covers days after this end date. Credit it first (Invoices > Manage > Credit note), or ask an admin to end the contract.')
+            if authorize(conn, user, c['company_id'], OPERATIONS + ('landlord',)) != 'admin':
+                raise HTTPException(403, 'Only an admin can credit these invoices while ending the contract.')
+            if paid_message(items):
+                raise HTTPException(409, paid_message(items))
+            if data.get('credit_total') != sum(i['cents'] for i in items):
+                raise HTTPException(409, 'The invoices changed in the meantime. Check the list again.')
+        if items:
+            again = clear_invoices(conn, user, c, end, items, reason)
+        conn.execute('UPDATE contracts SET end_date=?,status=? WHERE id=?', (end, 'notice given', contract_id))
+        if again:   # the draft of the last month, now only up to the end date
+            issue_month(conn, c['company_id'], again, user['id'], only_contracts={contract_id}, draft=True)
+        if end <= local_today().isoformat():
+            conn.execute("UPDATE contracts SET status='ended' WHERE id=?", (contract_id,))
         task(conn, c['company_id'], contract_id, 'Complete move-out inspection', end, 'Inspection')
         task(conn, c['company_id'], contract_id, 'Review and return deposit', (date.fromisoformat(end)+timedelta(days=14)).isoformat(), 'Deposit', 'Finance team')
         task(conn, c['company_id'], contract_id, 'Prepare final annual service-charge statement', f'{int(end[:4])+1}-06-30', 'Service charges', 'Finance team')
@@ -2360,4 +2386,6 @@ def landing():
 def index(request: Request, token: str = ''):
     return FileResponse(ROOT / 'static' / 'index.html')
 from .mailbox import router as mailbox_router
+from .contract_end import router as contract_end_router
+app.include_router(contract_end_router)
 app.include_router(mailbox_router)

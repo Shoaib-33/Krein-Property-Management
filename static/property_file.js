@@ -109,7 +109,7 @@ window.kreinCases = (() => {
     const DK = window.kreinDocs;
     const docs = `<section class="panel docs-panel"><div class="panel-header"><div><h2>Documents</h2><p>Rental agreements, Huurcommissie letters, invoices, maintenance, energy label, VvE and legal papers of this home.</p></div><div class="actions">${up}</div></div>`
       + (DK ? DK.list(`home-${p.id}`, f.documents, ['Document', 'Category', 'Filed on', 'Added', ''], d => [DK.nameCell(d), DK.catCell(d), forWhat(d),
-          `${e(day(d.created_at))}${d.added_by ? `<small>${e(d.added_by)}</small>` : ''}`, `<div class="actions">${DK.fileBtns(d)}</div>`], 'Upload the energy label, VvE papers, letters from the Huurcommissie or other papers of this home.')
+          `${e(day(d.created_at))}${d.added_by ? `<small>${e(d.added_by)}</small>` : ''}`, `<div class="actions">${DK.fileBtns(d)}${DK.removeBtn(d)}</div>`], 'Upload the energy label, VvE papers, letters from the Huurcommissie or other papers of this home.')
         : table(['Document', 'Category', 'Filed on', 'Added', ''], f.documents.map(d => [`<strong>${e(d.name)}</strong>`, e(d.kind), forWhat(d), e(day(d.created_at)), `<a class="button small" href="/api/documents/${d.id}/file" target="_blank" rel="noopener">View</a>`]), 'No documents yet.'))
       + '</section>';
 

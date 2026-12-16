@@ -812,3 +812,5 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .cal-ai-form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}.cal-ai-form textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px}
 .cal-ai-note{display:block;padding:0 14px 10px;font-size:11px}
 @media(max-width:1100px){.cal-with-ai{grid-template-columns:1fr}.cal-ai{position:static;max-height:none}}
+/* ending a contract: the invoices after the end date */
+.end-invoices{margin:4px 0 14px}.end-invoices h3{font-size:14px;margin:0 0 8px}.end-invoices ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px}.end-invoices li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px}.end-invoices li+li{border-top:1px solid var(--line)}.end-invoices li div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.end-invoices li b{white-space:nowrap}

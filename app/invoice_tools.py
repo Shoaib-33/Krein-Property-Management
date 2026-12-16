@@ -246,13 +246,17 @@ def release_many(data: dict, user=Depends(current_user)):
         authorize(conn, user, company_id, FINANCE + ('landlord',))
         scope = getattr(conn, 'scope', None)
         drafts = conn.execute('SELECT * FROM invoices WHERE company_id=? AND released_at IS NULL' + (' AND period=?' if period else '') + ' ORDER BY id', (company_id, *([period] if period else []))).fetchall()
+        sent = 0
         for row in drafts:
             if scope is not None and row['contract_id'] not in scope.contracts:
                 continue   # a landlord only releases his own invoices
+            if row['total_cents'] > 0 and conn.execute('SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=?', (row['id'],)).fetchone()[0] <= 0:
+                continue   # fully credited before it was sent: there is nothing to ask the tenant
             release_one(conn, dict(row), user, quiet)
+            sent += 1
     from .email_delivery import kick
     kick()
-    return {'released': len([d for d in drafts if scope is None or d['contract_id'] in scope.contracts]), 'quiet': quiet, 'email': {'queued': not quiet}}
+    return {'released': sent, 'quiet': quiet, 'email': {'queued': not quiet}}
 
 
 @router.post('/api/companies/{company_id}/bill-day')

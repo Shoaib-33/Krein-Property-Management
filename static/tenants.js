@@ -249,7 +249,7 @@
       ...f.repairs.map(r => [e(dateLabel(r.reported_on)), 'repair', e(r.title), badge(r.status)])], 'No requests or repairs.').replace(/<div class=\"empty\">[\s\S]*$/, () => empty('No requests or repairs', current ? 'Log a repair for their home, or send them a message in their portal.' : 'Repairs and messages need a contract first.', acts(B.repair, B.message)))
       + (f.requests.length + f.repairs.length ? more(B.repair, B.message) : ''));
     const docs = panel('Documents', '', table(['Document', 'Type', 'Added', ''], f.documents.map(d => [e(d.name), e(d.kind), e(dateLabel(d.created_at.slice(0, 10))),
-      `<a class="button small" href="/api/documents/${d.id}/file" target="_blank" rel="noopener">View</a>`]), 'No documents.').replace(/<div class=\"empty\">[\s\S]*$/, () => empty('No documents', 'Upload the contract, the move-in report or other papers for this tenant.', acts(B.doc)))
+      `<div class="actions"><a class="button small" href="/api/documents/${d.id}/file" target="_blank" rel="noopener">View</a>${window.kreinDocs ? kreinDocs.removeBtn(d) : ''}</div>`]), 'No documents.').replace(/<div class=\"empty\">[\s\S]*$/, () => empty('No documents', 'Upload the contract, the move-in report or other papers for this tenant.', acts(B.doc)))
       + (f.documents.length ? more(B.doc) : ''));
     return head + stats + `<div class="section-stack">${householdPanel(f)}${contracts}${money_}${banks}<div class="tf-two">${requests}${docs}</div></div>`;
   }
