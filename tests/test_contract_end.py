@@ -124,6 +124,18 @@ class ContractEndTests(unittest.TestCase):
         self.assertEqual(self.end(self.admin, '2025-05-31', credit_invoices=True, credit_total=r['total_cents']).status_code, 200)
         self.assertEqual(self.invoices()['2025-06']['balance'], 5000)
 
+    def test_a_discount_line_is_not_a_payment(self):
+        with db.transaction() as conn:
+            row = conn.execute("SELECT id,snapshot FROM invoices WHERE contract_id=? AND period='2025-06'", (self.c,)).fetchone()
+            snap = {**json.loads(row['snapshot']), 'extra_items': [{'description': 'Discount', 'amount_cents': -5000}]}
+            conn.execute('UPDATE invoices SET total_cents=105000,snapshot=? WHERE id=?', (json.dumps(snap), row['id']))
+            conn.execute("INSERT INTO ledger(company_id,contract_id,invoice_id,kind,amount_cents,created_by,created_at,note) VALUES(1,?,?,'adjustment',-5000,1,?,'x')", (self.c, row['id'], db.now()))
+        r = self.check(self.admin, '2025-05-31')
+        self.assertIsNone(r['stop'])
+        self.assertEqual(self.end(self.admin, '2025-05-31', credit_invoices=True, credit_total=r['total_cents']).status_code, 200)
+        self.assertEqual(self.invoices()['2025-06']['balance'], 0)
+        self.assertEqual(self.end(self.manager, '2025-05-31').status_code, 409)   # already ended, not blocked by the invoice again
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -41,7 +41,7 @@ def after_end(conn, contract_id, end):
         total, after = _days(inv, snap, end)
         if not after:
             continue
-        booked = {x['kind']: x['cents'] for x in conn.execute('SELECT kind,SUM(amount_cents) cents FROM ledger WHERE invoice_id=? GROUP BY kind', (inv['id'],)).fetchall()}
+        booked = {x['kind']: int(x['cents'] or 0) for x in conn.execute('SELECT kind,SUM(amount_cents) cents FROM ledger WHERE invoice_id=? GROUP BY kind', (inv['id'],)).fetchall()}
         rent = inv['basic_cents'] + inv['service_cents']
         need = int((Decimal(rent) * after / total).quantize(Decimal('1'), rounding=ROUND_HALF_UP)) + booked.get('credit_note', 0)
         if need <= 0:
@@ -53,10 +53,11 @@ def after_end(conn, contract_id, end):
         balance = max(0, sum(booked.values()))
         cents = min(need, balance)
         waiting = conn.execute("SELECT 1 FROM payment_proofs WHERE invoice_id=? AND status='pending'", (inv['id'],)).fetchone()
-        if (item['whole'] and cents < need) or (waiting and cents):
+        paid = booked.get('payment', 0) + booked.get('reversal', 0) < 0   # less open than the rent can also be a discount or refund line
+        if (item['whole'] and paid and cents < need) or (waiting and cents):
             out.append({**item, 'action': 'paid', 'cents': 0})
-        else:
-            out.append({**item, 'action': 'credit' if cents else 'settle', 'cents': cents, 'over_cents': need - cents})
+        elif cents or paid:
+            out.append({**item, 'action': 'credit' if cents else 'settle', 'cents': cents, 'over_cents': need - cents if paid else 0})
     return out
 
 
