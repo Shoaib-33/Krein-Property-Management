@@ -1,5 +1,7 @@
-/* the repair board (static/repair_board.js): four columns New, Appointment made, Work in progress, Finished */
-.rb .status-board{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:16px}
+/* the repair board (static/repair_board.js): five columns New, In progress, Waiting for tenant, Waiting for contractor, Finished */
+.rb .status-board{grid-template-columns:repeat(5,minmax(190px,1fr));align-items:stretch;gap:12px}
+.rb{overflow-x:auto}
+.rb-facts select{margin-left:4px}
 main.rb-page{max-width:none}
 .rb .rb-col{min-height:calc(100vh - 290px)}
 .sla-fold{margin-bottom:14px;border:1px solid var(--line);border-radius:10px;background:#fff}
@@ -22,5 +24,6 @@ main.rb-page{max-width:none}
 .rb-empty{font-size:12px}
 .rb-facts{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;font-size:13px}
 .rb-facts p{margin:0 0 6px}
-@media(max-width:1180px){.rb .status-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.rb .status-board{grid-template-columns:1fr}}
+.rb .rb-col{padding:12px 10px}.rb .rb-card{padding:13px 12px}.rb .rb-card .button.small{padding-left:9px;padding-right:9px}
+.rb-facts select{min-height:34px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit}

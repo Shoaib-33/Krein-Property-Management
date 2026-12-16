@@ -354,6 +354,8 @@ def tenant_repair_followup(repair_id:int,data:dict,user=Depends(current_user)):
         elif data.get('reopen') is True and r['status'] in ('done','closed'):
             conn.execute('UPDATE repairs SET status="reopened",completed_at=NULL WHERE id=?',(repair_id,))
             task(conn,r['company_id'],r['contract_id'],f'Tenant reopened repair #{repair_id}',local_today().isoformat(),'Repair')
+        elif r['status']=='waiting tenant':   # the answer we waited for: the repair goes on
+            conn.execute("UPDATE repairs SET status='in progress' WHERE id=?",(repair_id,))
         notify_staff(conn,r['company_id'],'Repair follow-up',message[:150],'repairs',contract_id=r['contract_id'])
         audit(conn,user['id'],r['company_id'],'follow_up','repair',repair_id,{'message':message})
     return {'ok':True}

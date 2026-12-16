@@ -1,16 +1,18 @@
 'use strict';
-/* The repair board (Maintenance, its first page, full screen): the tenant repair requests in four steps, as the office works them:
-   New -> Appointment made -> Work in progress -> Finished. A card moves by dragging it to another column or with its
-   "next step" button. Appointment made asks for the date (and who goes); Done asks for the report and a photo of the
-   finished work, as before. Each repair keeps its internal notes and files; finished repairs stay in the home's
+/* The repair board (Maintenance, its first page, full screen): the tenant repair requests in the five steps the office uses:
+   New, In progress, Waiting for tenant, Waiting for contractor, Finished. A card moves by dragging it to another column,
+   with its "next step" button, or with the step list in the repair window. Waiting for tenant asks what we need from the
+   tenant (they get that message; their answer moves the card back to In progress); Waiting for contractor asks who, and the
+   appointment when there is one; Finished asks for the report and a photo of the finished work. Each repair keeps its internal notes and files; finished repairs stay in the home's
    Maintenance history (Maintenance tab). */
 (() => {
   if (typeof repairsPage !== 'function') return;
   const OPEN_STATES = ['requested', 'received', 'triaged', 'reopened'];
   const COLS = [
     ['new', 'New', 'New requests, not planned yet', OPEN_STATES],
-    ['planned', 'Appointment made', 'An appointment is made with the tenant or contractor', ['planned']],
-    ['work', 'Work in progress', 'The work is being done', ['in progress', 'waiting']],
+    ['work', 'In progress', 'We are working on it', ['in progress', 'waiting']],
+    ['tenant', 'Waiting for tenant', 'We need something from the tenant', ['waiting tenant']],
+    ['contractor', 'Waiting for contractor', 'Appointment planned, or waiting for one', ['planned', 'waiting contractor']],
     ['done', 'Finished', 'Finished in the last 30 days', ['done', 'closed']],
   ];
   const colOf = r => (COLS.find(c => c[3].includes(r.status)) || [null])[0];
@@ -26,7 +28,7 @@
   const fileIds = r => [...new Set([...updates(r).filter(u => u.document_id).map(u => u.document_id), ...(r.completion_document_id ? [r.completion_document_id] : [])])];
   const notes = r => updates(r).filter(u => !u.tenant_visible);   // the internal notes: only the team sees them
   const homeName = r => (propertyFor(r.contract_id) || {}).name || '';
-  const NEXT = {new: ['planned', 'Appointment made'], planned: ['work', 'Start the work'], work: ['done', 'Mark done']};
+  const NEXT = {new: ['work', 'Start'], work: ['done', 'Mark done'], tenant: ['work', 'Continue'], contractor: ['done', 'Mark done']};
 
   function card(r, col) {
     const asked = r.status === 'requested';
@@ -80,29 +82,38 @@
     const r = byId('repairs', id); if (!r || r.status === 'requested') return;
     const from = colOf(r); if (from === to) return;
     if (to === 'done') return showRepairStatus(id, 'done');
-    if (to === 'work') return setStatus(id, {status: 'in progress'}, 'Moved to Work in progress.').catch(err => toast(err.message));
+    if (to === 'work') return setStatus(id, {status: 'in progress'}, 'Moved to In progress.').catch(err => toast(err.message));
     if (to === 'new') return setStatus(id, {status: from === 'done' ? 'reopened' : 'received'}, from === 'done' ? 'Reopened: the repair is back under New.' : 'Moved back to New.').catch(err => toast(err.message));
-    if (to === 'planned') {
+    if (to === 'tenant') {
+      formModal('Waiting for tenant', [['tenant_message', 'What do you need from the tenant?', 'textarea', {wide: true, hint: 'The tenant gets this message. Their answer moves the repair back to In progress.'}]],
+        data => api(`/api/repairs/${id}/status`, {method: 'POST', body: {status: 'waiting tenant', tenant_message: data.tenant_message}}),
+        {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}`, submit: 'Send and move', success: 'Moved to Waiting for tenant.'});
+    }
+    if (to === 'contractor') {
       const a = String(visit(r) || '');
-      formModal('Appointment made', [
-        ['date', 'Date of the appointment', 'date', {value: a.slice(0, 10)}],
+      formModal('Waiting for contractor', [
+        ['date', 'Date of the appointment (optional)', 'date', {value: a.slice(0, 10), required: false}],
         ['time', 'Time (optional)', 'time', {value: a.slice(11, 16), required: false}],
-        ['assigned_to', 'Who goes there (team member or contractor)', 'text', {value: who(r), required: false, wide: true, hint: 'To send the job to a contractor in Pandt, open the repair and use Assign contractor.'}],
+        ['assigned_to', 'Who goes there (team member or contractor)', 'text', {value: who(r), wide: true, hint: 'To send the job to a contractor in Pandt, open the repair and use Assign contractor.'}],
         ['note', 'Internal note (optional)', 'textarea', {wide: true, required: false, hint: 'Only your team sees this note.'}],
       ], async data => {
-        await api(`/api/repairs/${id}/status`, {method: 'POST', body: {status: 'planned', appointment_at: data.date + (data.time ? 'T' + data.time : ''), assigned_to: data.assigned_to || ''}});
+        await api(`/api/repairs/${id}/status`, {method: 'POST', body: {status: data.date ? 'planned' : 'waiting contractor', appointment_at: data.date ? data.date + (data.time ? 'T' + data.time : '') : '', assigned_to: data.assigned_to || ''}});
         if (String(data.note || '').trim()) await api(`/api/repairs/${id}/update`, {method: 'POST', body: {message: data.note, tenant_visible: false}});
-      }, {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}. The appointment shows on the card and in the calendar.`, submit: 'Save appointment', success: 'Moved to Appointment made.'});
+      }, {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}. <span>An appointment shows on the card and in the calendar.</span>`, submit: 'Save', success: 'Moved to Waiting for contractor.'});
     }
   }
 
-  window.kreinRepairBoard = {COLS, colOf, move};   // the ticket's status list uses the same four steps (inbox.js)
+  window.kreinRepairBoard = {COLS, colOf, move};   // the ticket's status list uses the same five steps (inbox.js)
 
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-rb-move]');
     if (b) { ev.preventDefault(); move(Number(b.dataset.id), b.dataset.rbMove); return; }
     const n = ev.target.closest('[data-rb-note]');
     if (n) { ev.preventDefault(); noteForm(Number(n.dataset.rbNote)); }
+  });
+  document.addEventListener('change', ev => {
+    const s = ev.target.closest('[data-rb-step]');   // the step list in the repair window (also for a phone, where dragging does not work)
+    if (s) { if (['new', 'work'].includes(s.value)) closeModal(); move(Number(s.dataset.rbStep), s.value); }
   });
   let dragged = null;
   document.addEventListener('dragstart', ev => {
@@ -146,10 +157,11 @@
     if (!r || !body || !foot) return;
     const docs = fileIds(r).map(d => byId('documents', d)).filter(Boolean);
     const col = COLS.find(c => c[0] === colOf(r));
-    const facts = `<div class="rb-facts"><p><strong>Step:</strong> <span>${e(col ? col[1] : r.status)}</span></p>${visit(r) ? `<p><strong>Appointment:</strong> <span>${e(when(visit(r)))}</span></p>` : ''}${who(r) ? `<p><strong>Who:</strong> <span>${e(who(r))}</span></p>` : ''}
+    const facts = `<div class="rb-facts"><p><strong>Step:</strong> ${canMove() && col && r.status !== 'requested' ? `<select data-rb-step="${id}" aria-label="Step">${COLS.map(c => `<option value="${c[0]}"${c === col ? ' selected' : ''}>${e(c[1])}</option>`).join('')}</select>` : `<span>${e(col ? col[1] : r.status)}</span>`}</p>${visit(r) ? `<p><strong>Appointment:</strong> <span>${e(when(visit(r)))}</span></p>` : ''}${who(r) ? `<p><strong>Who:</strong> <span>${e(who(r))}</span></p>` : ''}
       ${docs.length ? `<p><strong>Files:</strong> ${docs.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${e(d.name)}</a>`).join(' · ')}</p>` : ''}
       ${r.completion_note ? `<p><strong>What was done:</strong> ${e(r.completion_note)}</p>` : ''}</div>`;
     foot.insertAdjacentHTML('beforebegin', facts);
+    if (foot.parentElement.querySelector('[data-rb-step]')) foot.querySelector('[data-action="repair-status"]')?.remove();   // the step list does this
     if (r.status !== 'requested' && canMove()) foot.insertAdjacentHTML('afterbegin', `<button type="button" class="button small" data-rb-note="${id}">Internal note</button>`);
   };
 })();

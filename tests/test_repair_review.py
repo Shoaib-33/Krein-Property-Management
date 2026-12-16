@@ -117,7 +117,7 @@ class RepairReviewTests(unittest.TestCase):
         self.assertEqual(self.manager.post(f"/api/repairs/{rep['id']}/review", json={'decision': 'approve'}).status_code, 409)
 
     def test_appointment_on_the_board(self):
-        """The repair board: Appointment made saves the date (and who goes) on the repair, and it shows in the calendar."""
+        """The repair board: Waiting for contractor saves the date (and who goes) on the repair, and it shows in the calendar."""
         rid = self.report('Boiler makes noise')
         self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
         when = (date.today() + timedelta(days=3)).isoformat()
@@ -134,6 +134,40 @@ class RepairReviewTests(unittest.TestCase):
         self.assertEqual(self.repair(rid)['appointment_at'], when + 'T09:30')
         self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'planned', 'appointment_at': ''})
         self.assertIsNone(self.repair(rid)['appointment_at'])
+
+    def test_waiting_for_the_tenant_and_back(self):
+        """Waiting for tenant needs a question, which the tenant reads; the answer moves the repair back to In progress."""
+        rid = self.report('Window does not close')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        self.assertEqual(self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'waiting tenant'}).status_code, 422)
+        self.assertEqual(self.repair(rid)['status'], 'received')
+        r = self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'waiting tenant', 'tenant_message': 'Can you send a photo of the hinge?'})
+        self.assertEqual(r.status_code, 200, r.text)
+        seen = self.tenant.get('/api/tenant/data').json()
+        self.assertEqual(next(x for x in seen['repairs'] if x['id'] == rid)['status'], 'waiting tenant')
+        self.assertIn('Can you send a photo of the hinge?', [u['message'] for u in seen['repair_updates'] if u['repair_id'] == rid])
+        self.assertTrue(any('photo of the hinge' in n['body'] for n in seen['notifications']))
+        self.tenant.post(f'/api/tenant/repairs/{rid}/follow-up', json={'message': 'The hinge is rusty.'})
+        self.assertEqual(self.repair(rid)['status'], 'in progress')
+
+    def test_waiting_for_a_contractor(self):
+        """A contractor without a date waits; the appointment makes it scheduled, and taking the job away puts it back to New."""
+        rid = self.report('Leaking roof')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        self.assertEqual(self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'waiting contractor', 'assigned_to': 'Roofer', 'appointment_at': ''}).status_code, 200)
+        self.assertEqual((self.repair(rid)['status'], self.repair(rid)['assigned_to']), ('waiting contractor', 'Roofer'))
+        with db.connect() as conn:
+            cid = conn.execute('SELECT id FROM contractors WHERE active=1 AND agreement_document_id IS NOT NULL').fetchone()[0]
+        job = self.manager.post('/api/work-orders', json={'repair_id': rid, 'contractor_id': cid, 'scope': 'Find the leak', 'trade': 'Roofer'})
+        self.assertEqual(job.status_code, 200, job.text)
+        self.assertEqual(self.repair(rid)['status'], 'waiting contractor')
+        contractor = self.login('contractor@krein.local', portal='contractor')
+        when = (date.today() + timedelta(days=4)).isoformat() + 'T10:00'
+        r = contractor.post(f"/api/contractor/jobs/{job.json()['id']}/update", json={'status': 'scheduled', 'scheduled_for': when, 'note': 'I will come by.'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.repair(rid)['status'], 'planned')
+        self.manager.post(f"/api/work-orders/{job.json()['id']}/cancel", json={'reason': 'Other contractor'})
+        self.assertEqual(self.repair(rid)['status'], 'triaged')
 
 
 if __name__ == '__main__':

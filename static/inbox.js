@@ -167,7 +167,7 @@
       const r = it.repair, closed = it.resolved;
       if (r.status === 'requested') return `${it.sla.late ? '<span class="ib-tag bad">First response late</span>' : ''}<span class="ib-tag">Repair request: waiting for your review</span>${button('Decline', 'noop', 'data-in="repair-decline"', '')}${button('Approve', 'noop', 'data-in="repair-approve"', 'primary')}`;
       if (r.review === 'declined') return `${badge('Declined', 'gray')}<span class="ib-tag">${e(r.review_note || '')}</span>`;
-      const RB = window.kreinRepairBoard;   // the same four steps as the repair board: New, Appointment made, Work in progress, Finished
+      const RB = window.kreinRepairBoard;   // the same five steps as the repair board
       const sel = closed || r.status === 'requested' ? '' : RB ? `<select data-in-repair-status aria-label="Repair status">${RB.COLS.map(([k, label]) => `<option value="${k}" ${k === RB.colOf(r) ? 'selected' : ''}>${e(label)}</option>`).join('')}</select>`
         : `<select data-in-repair-status aria-label="Repair status">${REPAIR_STATUS.map(v => `<option ${v === r.status ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
       return `${it.sla.late ? '<span class="ib-tag bad">First response late</span>' : ''}${it.sla.overdue ? '<span class="ib-tag bad">Resolve-by passed</span>' : ''}${sel}${closed ? badge(r.status) + button('Reopen', 'noop', 'data-in="repair-reopen"', '') : (rows('work_orders').some(w => w.repair_id === r.id && !['completed', 'closed', 'cancelled'].includes(w.status)) ? `<span class="ib-tag ok">${e((byId('contractors', (rows('work_orders').find(w => w.repair_id === r.id && !['completed', 'closed', 'cancelled'].includes(w.status)) || {}).contractor_id) || {}).name || 'Contractor')} assigned</span>` : button('Assign contractor', 'noop', 'data-in="repair-assign"', '')) + button('Mark resolved…', 'noop', 'data-in="repair-complete"', 'primary')}`;
@@ -317,7 +317,7 @@
   document.addEventListener('change', ev => {
     if (!onPage()) return;
     if (ev.target.id === 'ib-file') $('#ib-filename').textContent = ev.target.files[0] ? ev.target.files[0].name : '';
-    if (ev.target.matches('[data-in-repair-status]') && window.kreinRepairBoard) { const it = current(), to = ev.target.value; Promise.resolve(window.kreinRepairBoard.move(it.id, to)).catch(err => toast(err.message)); if (to === 'planned' || to === 'done') redraw(); return; }
+    if (ev.target.matches('[data-in-repair-status]') && window.kreinRepairBoard) { const it = current(), to = ev.target.value; Promise.resolve(window.kreinRepairBoard.move(it.id, to)).catch(err => toast(err.message)); if (['tenant', 'contractor', 'done'].includes(to)) redraw(); return; }
     if (ev.target.matches('[data-in-repair-status]')) { const it = current(); api(`/api/repairs/${it.id}/status`, {method: 'POST', body: {status: ev.target.value}}).then(() => api(`/api/data?company_id=${state.company}`)).then(d => { state.data = d; redraw(); toast('Status updated. The tenant was notified.'); }).catch(err => { toast(err.message); redraw(); }); }
     if (ev.target.matches('[data-in-prio-filter]')) { ui.prio = ev.target.value; ui.limit = 40; redraw(); return; }
     if (ev.target.matches('[data-in-sort]')) { ui.sort = ev.target.value; redraw(); return; }

@@ -1561,9 +1561,13 @@ def review_repair(repair_id: int, data: dict, user=Depends(current_user)):
     return {'ok': True}
 
 
+REPAIR_WORDS = {'waiting tenant': 'waiting for tenant', 'waiting contractor': 'waiting for contractor'}   # the stored status -> in a sentence
+
+
 @app.post('/api/repairs/{repair_id}/status')
 def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
-    status = choice(data, 'status', ('received','triaged','planned','in progress','waiting','done','closed','reopened'))
+    status = choice(data, 'status', ('received','triaged','planned','in progress','waiting','waiting tenant','waiting contractor','done','closed','reopened'))
+    question = text_field(data, 'tenant_message', maximum=2000) if status == 'waiting tenant' else ''   # what we need from the tenant: they read it in their portal
     with transaction() as conn:
         row = record(conn, 'repairs', repair_id, user, OPERATIONS + ('landlord',))
         if row['review'] == 'pending':
@@ -1587,13 +1591,15 @@ def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
             sla.mark_responded(conn, repair_id)
         audit(conn, user['id'], row['company_id'], 'status_changed', 'repair', repair_id, {'from': row['status'], 'to': status, 'note': note})
         from .portal_access import notify_tenant, share_document
-        insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Status: ' + status + ('. Appointment ' + appointment.replace('T', ' ') if appointment else '') + ('. ' + note if note else ''), 'document_id': doc_id, 'tenant_visible': 1, 'created_at': now()})
+        insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Status: ' + REPAIR_WORDS.get(status, status) + ('. Appointment ' + appointment.replace('T', ' ') if appointment else '') + ('. ' + note if note else ''), 'document_id': doc_id, 'tenant_visible': 1, 'created_at': now()})
         if doc_id:
             document = linked(conn, 'documents', doc_id, row['company_id'])
             if document['contract_id'] and document['contract_id'] != row['contract_id']:
                 raise HTTPException(422, 'Completion evidence belongs to another tenancy.')
             share_document(conn, row['company_id'], row['contract_id'], doc_id, user['id'])
-        notify_tenant(conn, row['contract_id'], 'Repair status updated', row['title'] + ': ' + status, 'repairs')
+        if question:
+            insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': question, 'tenant_visible': 1, 'created_at': now()})
+        notify_tenant(conn, row['contract_id'], 'Repair status updated', row['title'] + ': ' + (question or REPAIR_WORDS.get(status, status)), 'repairs')
     return {'ok': True}
 
 

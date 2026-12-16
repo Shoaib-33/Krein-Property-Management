@@ -339,7 +339,7 @@ def create_work_order(data:dict,user=Depends(current_user)):
             raise HTTPException(409,f'{busy["name"]} is already assigned to this repair. Cancel that work order first if you want another contractor.')
         scheduled=appointment(data)
         wid=insert(conn,'work_orders',{'company_id':r['company_id'],'repair_id':r['id'],'contractor_id':c['id'],'trade':trades.trade(data),'scope':text_field(data,'scope'),'scheduled_for':scheduled,'created_by':user['id'],'created_at':now()})
-        conn.execute('UPDATE repairs SET status="planned",assigned_to=? WHERE id=?',(c['name'],r['id']))
+        conn.execute('UPDATE repairs SET status=?,assigned_to=? WHERE id=?',('planned' if scheduled else 'waiting contractor',c['name'],r['id']))
         sla.mark_responded(conn,r['id'])
         ids=[x[0] for x in conn.execute('SELECT user_id FROM contractor_accounts WHERE contractor_id=? AND enabled=1',(c['id'],))]
         notify(conn,r['company_id'],ids,'New work order',r['title'],'jobs')
@@ -360,7 +360,7 @@ def cancel_work_order(job_id:int,data:dict,user=Depends(current_user)):
             raise HTTPException(409,'This work order is already finished or cancelled.')
         c=conn.execute('SELECT name FROM contractors WHERE id=?',(w['contractor_id'],)).fetchone()
         conn.execute('UPDATE work_orders SET status="cancelled" WHERE id=?',(job_id,))
-        conn.execute("UPDATE repairs SET status=CASE WHEN status IN ('planned','in progress') THEN 'triaged' ELSE status END,assigned_to='' WHERE id=?",(w['repair_id'],))
+        conn.execute("UPDATE repairs SET status=CASE WHEN status IN ('planned','in progress','waiting contractor') THEN 'triaged' ELSE status END,assigned_to='' WHERE id=?",(w['repair_id'],))
         insert(conn,'repair_updates',{'company_id':w['company_id'],'repair_id':w['repair_id'],'user_id':user['id'],'tenant_visible':0,'created_at':now(),'message':f'Work order for {c["name"]} cancelled: {reason}'})
         ids=[x[0] for x in conn.execute('SELECT user_id FROM contractor_accounts WHERE contractor_id=? AND enabled=1',(w['contractor_id'],))]
         notify(conn,w['company_id'],ids,'Work order cancelled',reason,'jobs')
@@ -417,6 +417,8 @@ def contractor_update(job_id:int,data:dict,user=Depends(current_user)):
         if status=='scheduled' and not scheduled:
             raise HTTPException(422,'Choose an appointment date.')
         conn.execute('UPDATE work_orders SET status=?,scheduled_for=? WHERE id=?',(status,scheduled,job_id))
+        if scheduled:   # a date is known now
+            conn.execute("UPDATE repairs SET status='planned' WHERE id=? AND status='waiting contractor'",(w['repair_id'],))
         r=dict(conn.execute('SELECT * FROM repairs WHERE id=?',(w['repair_id'],)).fetchone())
         message=f'Contractor update: {status}. '+note+(f' Appointment: {scheduled}' if scheduled else '')
         insert(conn,'repair_updates',{'company_id':w['company_id'],'repair_id':w['repair_id'],'user_id':user['id'],'message':message,'tenant_visible':1,'created_at':now()})
