@@ -278,7 +278,7 @@ window.kreinCases = (() => {
       ${!M ? '' : box('Outstanding', `<span class="${M.open_cents ? 'late-text' : ''}">${eur(M.open_cents)}</span>`, (M.overdue_cents ? `<span class="late-text">${eur(M.overdue_cents)} overdue</span>` : M.open_cents ? '<span>Not overdue yet</span>' : live ? '<span>Everything is paid</span>' : '<span>No open invoices</span>') + (earlier ? `<br>${earlier}` : ''), mb('View invoices', 'data-pf-tab="finance"'))}
       ${!M || !live ? '' : box('To pay now', M.due ? eur(M.due.amount_cents) : 'Nothing due', M.due ? `<span>${e(dateLabel(M.due.date))}</span> · ${M.due.overdue ? `<span class="late-text">${-M.due.days} days late</span>` : M.due.days > 0 ? `<span>in ${M.due.days} days</span>` : '<span>due now</span>'}` : '<span>Up to date</span>', pay)
         + box('Last payment', M.last ? eur(M.last.amount_cents) : '—', M.last ? `<span>${e(dateLabel(M.last.paid_on))}</span> · <span>${e(M.last.how)}</span>` : '<span>No payment yet</span>')
-        + box('Next payment', M.next ? e(dateLabel(M.next.date)) : '—', M.next ? `<span>${eur(M.next.amount_cents)}</span>` : '<span>No further payments scheduled</span>')}
+        + box('Next payment', M.next ? e(dateLabel(M.next.date)) : '—', M.next ? `<span>${eur(M.next.amount_cents)}</span>${M.next.draft ? ' · <span>Draft invoice, not sent yet</span>' : ''}` : '<span>No further payments scheduled</span>')}
     </div>`;
 
     // Overview, middle: the rent, how it changed, and when it goes up

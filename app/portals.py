@@ -216,7 +216,7 @@ def tenant_data(user=Depends(current_user)):
         from .lease_offers import tenant_offers
         result['lease_offers']=tenant_offers(conn,user['id'])
         from .schedule import payment_schedule
-        result['payment_schedules']=[payment_schedule(conn,c) for c in contracts if c['status'] in ('active','notice given')]
+        result['payment_schedules']=[payment_schedule(conn,c,staff=False) for c in contracts if c['status'] in ('active','notice given')]
         if company_ids:
             marks=','.join('?' for _ in company_ids)
             result['notifications']=[dict(r) for r in conn.execute(f'SELECT id,title,body,target,is_read,created_at FROM notifications WHERE user_id=? AND company_id IN ({marks}) ORDER BY id DESC LIMIT 30',(user['id'],*company_ids))]

@@ -72,6 +72,24 @@ class HomeMoneyTests(unittest.TestCase):
             conn.execute(f"INSERT INTO rent_overrides({','.join(row)}) VALUES({','.join('?' for _ in row)})", tuple(row.values()))
         self.assertEqual(self.file()['money']['next']['amount_cents'], 10500)
 
+    def test_a_draft_invoice_is_the_next_payment_until_it_is_sent(self):
+        from app.schedule import payment_schedule
+        nxt = self.file()['money']['next']
+        with db.transaction() as conn:
+            have = conn.execute('SELECT id FROM invoices WHERE contract_id=? AND period=?', (self.contract['id'], nxt['period'])).fetchone()
+            self.assertIsNone(have)
+            conn.execute("INSERT INTO invoices(company_id,contract_id,number,period,due_date,basic_cents,service_cents,total_cents,snapshot,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                         (self.contract['company_id'], self.contract['id'], 'DRAFT-T', nxt['period'], nxt['date'], 12300, 0, 12300, "{}", db.now()))
+            contract = dict(conn.execute('SELECT * FROM contracts WHERE id=?', (self.contract['id'],)).fetchone())
+        draft = self.file()['money']['next']
+        self.assertEqual((draft['period'], draft['date'], draft['amount_cents'], draft['draft']), (nxt['period'], nxt['date'], 12300, True))
+        with db.connect() as conn:   # the tenant's portal: the same date, the agreed rent, nothing about a draft
+            own = payment_schedule(conn, contract, staff=False)['next']
+            self.assertEqual((own['date'], own['amount_cents'], 'draft' in own), (nxt['date'], nxt['amount_cents'], False))
+        with db.transaction() as conn:
+            conn.execute("UPDATE invoices SET released_at=? WHERE number='DRAFT-T'", (db.now(),))
+        self.assertGreater(self.file()['money']['next']['period'], nxt['period'])
+
     def test_coming_and_earlier_tenants_are_kept_apart(self):
         inv = self.file()['money']['invoices'][0]
         self.ledger('charge', 5000, inv['id'])

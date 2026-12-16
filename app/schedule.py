@@ -1,7 +1,7 @@
 """Payment dates per tenancy: the payment that is due now and the next scheduled payment.
 
 due   = the oldest invoice with an open balance (what the tenant has to pay, and by when).
-next  = the next month with no invoice yet; it is billed automatically, so this is the date the next rent is due and its amount.
+next  = the next month whose invoice is not sent yet: its draft invoice, or (no invoice yet) the date and amount it will be billed for.
 """
 import calendar
 import os
@@ -52,7 +52,8 @@ def bill_day(conn, company_id):
     return max(1, min(28, int(day))) if day else default_bill_day()
 
 
-def payment_schedule(conn, contract, today=None):
+def payment_schedule(conn, contract, today=None, staff=True):
+    """staff=False (the tenant's own portal): a draft invoice is not shown as such; the date and the agreed rent are."""
     today = today or local_today()
     out = {'contract_id': contract['id'], 'due': None, 'next': None}
     due = None
@@ -77,8 +78,17 @@ def payment_schedule(conn, contract, today=None):
             if contract['start_date'] > last.isoformat():
                 continue
             period = first.isoformat()[:7]
-            if conn.execute('SELECT 1 FROM invoices WHERE contract_id=? AND period=?', (contract['id'], period)).fetchone():
-                continue
+            made = conn.execute('SELECT due_date,total_cents,released_at FROM invoices WHERE contract_id=? AND period=? ORDER BY id DESC', (contract['id'], period)).fetchall()
+            if made:
+                draft = made[0]
+                if any(i['released_at'] for i in made) or draft['total_cents'] <= 0 or draft['due_date'] < today.isoformat():
+                    continue   # already sent (then it is in "due" until it is paid), or nothing to pay
+                # made but not sent yet: this is still the next payment
+                out['next'] = {'period': period, 'date': draft['due_date'], 'amount_cents': draft['total_cents'] if staff else period_amount(conn, contract, first, last) or draft['total_cents'],
+                               'days': (date.fromisoformat(draft['due_date']) - today).days, 'issue_on': None}
+                if staff:
+                    out['next']['draft'] = True
+                break
             pay_on = max(first, date.fromisoformat(contract['start_date']))
             if pay_on < today:
                 continue
