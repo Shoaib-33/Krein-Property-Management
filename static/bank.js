@@ -220,9 +220,11 @@
   async function confirmLine(id) {
     const line = (ui.data.items || []).find(l => l.id === Number(id));
     const open = await api(`/api/bank/open-invoices?company_id=${state.company}`);
+    // already marked as paid by hand: that invoice is no longer open, but the bank line belongs to it
+    if (line.invoice_id && !open.some(o => o.id === line.invoice_id) && /marked as paid by hand/.test(line.reason || '')) open.unshift({id: line.invoice_id, number: line.invoice_number, tenant_id: line.tenant_id, tenant_name: line.tenant_name || '', balance_cents: 0, due_date: line.due_date || ''});
     if (!open.length) { noInvoiceHelp(line); return; }
     const pick = open.find(o => o.id === line.invoice_id) || open.find(o => o.tenant_id === line.tenant_id) || open[0];
-    const options = open.map(o => [o.id, `${o.number} · ${o.tenant_name} · ${eur(o.balance_cents)} open · due ${o.due_date}${o.notice ? ' · tenant said paid ' + o.notice.paid_on : ''}`]);
+    const options = open.map(o => [o.id, `${o.number} · ${o.tenant_name} · ${o.balance_cents ? `${eur(o.balance_cents)} open · due ${o.due_date}` : kreinT('already marked as paid')}${o.notice ? ' · tenant said paid ' + o.notice.paid_on : ''}`]);
     formModal('Book this payment', [selectField('invoice_id', 'Invoice', options, {value: pick.id, wide: true})],
       d => api(`/api/bank/lines/${id}/confirm`, {method: 'POST', body: {invoice_id: Number(d.invoice_id)}}).then(load),
       {intro: `<strong>${eur(line.amount_cents)}</strong> from ${e(line.name || 'unknown payer')} ${e(iban(line.iban))} on ${e(dateLabel(line.booked_on))}<br><span>${e(line.description || '')}</span><br><br>The tenant's bank account is remembered, so the next payment from it is recognised automatically.`,

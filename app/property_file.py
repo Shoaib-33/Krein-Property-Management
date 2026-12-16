@@ -42,9 +42,10 @@ def home_money(conn, contracts, today):
             (SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note') credit_cents,
             (SELECT COALESCE(-SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind IN ('payment','reversal')) paid_cents
             FROM invoices i WHERE i.contract_id IN ({marks}) AND i.released_at IS NOT NULL ORDER BY i.due_date DESC,i.id DESC''', ids)
-    payments = rows(conn, f'''SELECT l.id,l.invoice_id,i.contract_id,i.number,l.kind,-l.amount_cents amount_cents,COALESCE(b.booked_on,p.paid_on,substr(l.created_at,1,10)) paid_on,
+    payments = rows(conn, f'''SELECT l.id,l.invoice_id,i.contract_id,i.number,l.kind,-l.amount_cents amount_cents,COALESCE(b.booked_on,p.paid_on,l.paid_on,substr(l.created_at,1,10)) paid_on,l.method,
+            CASE WHEN l.method IS NOT NULL AND b.id IS NULL AND r.id IS NULL THEN 1 ELSE 0 END can_undo,CASE WHEN r.id IS NULL THEN 0 ELSE 1 END undone,
             CASE WHEN l.kind='reversal' THEN 'reversal' WHEN b.id IS NOT NULL THEN 'bank statement' WHEN l.proof_id IS NOT NULL THEN 'receipt' ELSE 'recorded by staff' END how
-            FROM ledger l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN payment_proofs p ON p.id=l.proof_id LEFT JOIN bank_bookings k ON k.ledger_id=l.id LEFT JOIN bank_lines b ON b.id=k.line_id
+            FROM ledger l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN payment_proofs p ON p.id=l.proof_id LEFT JOIN bank_bookings k ON k.ledger_id=l.id LEFT JOIN bank_lines b ON b.id=k.line_id LEFT JOIN ledger r ON r.reverses_id=l.id
             WHERE i.contract_id IN ({marks}) AND l.kind IN ('payment','reversal') ORDER BY 7 DESC,l.id DESC LIMIT 60''', ids)
     late = late_cutoff()
     for i in invoices:
@@ -58,7 +59,7 @@ def home_money(conn, contracts, today):
     temp = override_on(overrides_of(conn, live['id']), today) if live else None
     schedule = payment_schedule(conn, live) if live else {'due': None, 'next': None}
     return {'contract_id': live['id'] if live else None, 'temporary_cents': temp['basic_cents'] + temp['service_cents'] if temp else None, 'open_cents': owed(mine), 'overdue_cents': owed([i for i in mine if i['late']]), 'earlier_cents': owed([i for i in invoices if i['contract_id'] in ended]), 'due': schedule['due'], 'next': schedule['next'],
-            'last': next((x for x in payments if x['kind'] == 'payment' and live and x['contract_id'] == live['id']), None), 'invoices': invoices[:60], 'payments': payments}
+            'last': next((x for x in payments if x['kind'] == 'payment' and not x['undone'] and live and x['contract_id'] == live['id']), None), 'invoices': invoices[:60], 'payments': payments}
 
 
 @router.post('/api/properties/{property_id}/photos')

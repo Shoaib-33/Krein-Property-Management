@@ -168,7 +168,7 @@
       <p class="subtitle tf-postal">${window.postalLines && postalLines(t).length ? `<span>Rented home:</span> ${byId('properties', t.home_property_id).id ? `<button type="button" class="tf-home" data-action="property-detail" data-id="${t.home_property_id}" title="Open the property">${e(postalLines(t).join(', '))}</button>` : e(postalLines(t).join(', '))}` : '<span>Rented home:</span> not filled in yet (Edit details)'}</p>${otherHome}</div><div class="actions">${actions}</div></div>`;
     // key figures
     const sched = current && current.schedule, due = sched && sched.due, next = sched && sched.next;
-    const lastPay = f.money ? (f.payments || []).find(p => p.amount_cents > 0 && p.how !== 'credit note') : null;
+    const lastPay = f.money ? (f.payments || []).find(p => p.amount_cents > 0 && p.how !== 'credit note' && !p.undone) : null;
     // what this user may do from here
     const role = company().role, live = !t.archived_at;
     const canSend = live && ['admin', 'manager', 'property'].includes(role), canPaper = live && ['admin', 'manager', 'property', 'landlord'].includes(role);
@@ -179,7 +179,7 @@
       sign: canSend ? mb('Send contract for signature', `data-lease="send" data-id="${t.id}"`, true) : '',
       paper: canPaper ? mb('Signed on paper? Record it', `data-action="manual-contract-form" data-id="${t.id}"`) : '',
       rent: canBill && current ? mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${current.id}"`) : '',
-      pay: canBill && openInv.length ? mb('Record payment', `data-action="staff-proof" data-id="${openInv[0].id}"`) : '',
+      pay: canBill && openInv.length ? kreinPaid.btn(openInv[0].id, openInv[0].balance_cents, openInv[0].number) || mb('Record payment', `data-action="staff-proof" data-id="${openInv[0].id}"`) : '',
       invoice: canBill && current ? mb('Send invoice', 'data-tf="invoice"') : '',
       repair: canOps && current ? mb('Add repair', `data-action="form" data-kind="repairs" data-preset-contract="${current.id}"`) : '',
       message: canOps && current ? mb('Send message', `data-action="staff-message-new" data-preset-contract="${current.id}"`) : '',
@@ -189,10 +189,10 @@
     const more = (...b) => b.filter(Boolean).length ? `<div class="panel-body tf-more">${b.filter(Boolean).join('')}</div>` : '';
     const stats = `<div class="summary-grid tf-stats">
       ${statBox('Monthly rent', current ? eur((current.rent.basic_cents || 0) + (current.rent.service_cents || 0)) : '—', current ? e(current.property_name) : 'No tenancy', current ? B.rent : B.contract)}
-      ${f.money ? statBox('Open balance', eur(f.totals.open_cents), f.totals.overdue_cents ? `<span class="late-text">${eur(f.totals.overdue_cents)} overdue</span>` : 'Nothing overdue', B.pay) : ''}
-      ${statBox('Due payment', due ? eur(due.amount_cents) : 'Nothing due', due ? `${e(dateLabel(due.date))} · ${due.overdue ? `<span class="late-text">${-due.days} days late</span>` : `in ${due.days} days`}` : 'Up to date', due ? B.pay : '')}
+      ${f.money ? statBox('Open balance', eur(f.totals.open_cents), f.totals.overdue_cents ? `<span class="late-text">${eur(f.totals.overdue_cents)} overdue</span>` : 'Nothing overdue', due ? '' : B.pay) : ''}
+      ${statBox('Due payment', due ? eur(due.amount_cents) : 'Nothing due', due ? `${e(dateLabel(due.date))} · ${due.overdue ? `<span class="late-text">${-due.days} days late</span>` : `in ${due.days} days`}` : 'Up to date', due && canBill ? kreinPaid.btn(due.invoice_id, due.amount_cents, due.number) || mb('Record payment', `data-action="staff-proof" data-id="${due.invoice_id}"`) : '')}
       ${statBox('Next scheduled payment', next ? e(dateLabel(next.date)) : '—', next ? `${eur(next.amount_cents)}${next.draft ? ' · <span>Draft invoice, not sent yet</span>' : next.issue_on ? ' · invoice goes out ' + e(dateLabel(next.issue_on)) : ''}` : 'No further payments scheduled', B.invoice && mb('Create invoice now', 'data-tf="invoice"'))}
-      ${f.money ? statBox('Last payment', lastPay ? eur(lastPay.amount_cents) : '—', lastPay ? `${e(dateLabel(lastPay.date))} · ${e(lastPay.how)}` : 'No payment yet', B.pay) : ''}
+      ${f.money ? statBox('Last payment', lastPay ? eur(lastPay.amount_cents) : '—', lastPay ? `${e(dateLabel(lastPay.date))} · ${e(lastPay.how)}` : 'No payment yet') : ''}
     </div>`;
     // tenancies
     const contracts = panel('Tenancies', `${f.contracts.length} contract${f.contracts.length === 1 ? '' : 's'}`, table(['Property', 'Period', 'Rent / month', 'Deposit', 'Status', ''], f.contracts.map(c => [
@@ -217,9 +217,9 @@
           `<div class="actions"><a class="button small" href="/api/invoices/${i.id}/pdf" target="_blank" rel="noopener">PDF</a>${actionBtn('Manage', 'invoice-detail', i.id)}</div>`];
       }), 'No invoices yet.').replace(/<div class=\"empty\">[\s\S]*$/, () => current ? empty('No invoices yet', 'Make the first invoice for this tenant. You check it before it is sent.', acts(B.invoice))
         : empty('No invoices yet', 'Invoices are made once the tenant has a contract.', acts(B.contract))));
-      const history = panel('Payment history', 'Every payment, credit and correction, newest first.', table(['Date', 'Amount', 'Invoice', 'How', 'From'], f.payments.map(p => [
+      const history = panel('Payment history', 'Every payment, credit and correction, newest first.', table(['Date', 'Amount', 'Invoice', 'How', 'From', ''], f.payments.map(p => [
         e(dateLabel(p.date)), `<strong class="${p.amount_cents < 0 ? 'late-text' : ''}">${eur(p.amount_cents)}</strong>`, e((f.invoices.find(i => i.id === p.invoice_id) || {}).number || ''), paidHow(p),
-        fromCell(p)]), 'No payments yet.').replace(/<div class=\"empty\">[\s\S]*$/, () => empty('No payments yet', openInv.length ? 'Paid in cash, or by a transfer you saw yourself? Record it here. Bank payments appear when a bank statement is imported.' : 'Payments appear here when a bank statement is imported or a receipt is approved.', acts(B.pay)))
+        fromCell(p), kreinPaid.undo(p)]), 'No payments yet.').replace(/<div class=\"empty\">[\s\S]*$/, () => empty('No payments yet', openInv.length ? 'Paid in cash, or by a transfer you saw yourself? Record it here. Bank payments appear when a bank statement is imported.' : 'Payments appear here when a bank statement is imported or a receipt is approved.', acts(B.pay)))
         + (f.payments.length ? more(B.pay) : ''));
       const deposit = f.deposit.length ? panel('Deposit', '', table(['Date', 'What', 'Amount', 'Status', 'Reason'], f.deposit.map(d => [e(dateLabel(d.created_at.slice(0, 10))), e(d.kind), eur(d.amount_cents), badge(d.status), e(d.reason || '')]))) : '';
       const arrears = f.arrears.length ? `<div class="notice warning">${icon('clock')}<span><strong>Arrears follow-up is open</strong> for ${f.arrears.map(a => e(a.number)).join(', ')}. See Finance > Arrears.</span></div>` : '';

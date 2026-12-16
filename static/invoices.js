@@ -91,7 +91,7 @@
       <div class="inv-notebox"><label>Note on the invoice</label>${field('note', x.note, {multiline: true, fieldGroup: false, place: 'Add a note for the tenant', label: 'note'})}</div>
       ${d.payment_instructions ? `<div class="inv-pay"><label>How to pay</label><p>${e(d.payment_instructions)}</p></div>` : ''}
       ${lock}${rev}
-      <div class="inv-actions"><a class="button" href="/api/invoices/${d.id}/pdf">${icon('file')} View PDF</a>${actionBtn('Record receipt', 'staff-proof', d.id)}${actionBtn('Propose credit', 'credit-form', d.id)}${actionBtn('Create tenant link', 'create-link', d.id, 'primary')}${actionBtn('Revoke link', 'revoke-link', d.id)}</div>
+      <div class="inv-actions"><a class="button" href="/api/invoices/${d.id}/pdf">${icon('file')} View PDF</a>${d.released ? kreinPaid.btn(d.id, d.balance_cents, d.number) : ''}${actionBtn('Record receipt', 'staff-proof', d.id)}${actionBtn('Propose credit', 'credit-form', d.id)}${actionBtn('Create tenant link', 'create-link', d.id, 'primary')}${actionBtn('Revoke link', 'revoke-link', d.id)}</div>
       ${bar}</div>`;
   }
   function redrawDoc(focusKey) {

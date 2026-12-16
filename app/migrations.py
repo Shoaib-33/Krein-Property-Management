@@ -666,6 +666,12 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V79: a payment marked by hand (app/manual_paid.py): the day it was received and how it was paid
+V79 = '''
+ALTER TABLE ledger ADD COLUMN paid_on TEXT;
+ALTER TABLE ledger ADD COLUMN method TEXT
+'''
+
 # V78: a temporary rent for a home, e.g. during a Huurcommissie case (app/rent_override.py)
 V78 = '''
 CREATE TABLE rent_overrides (
@@ -1324,6 +1330,10 @@ ALTER TABLE invoices ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;
     73: '''
 ALTER TABLE rent_baselines ADD COLUMN iban TEXT;
 ''',
+    79: '''
+ALTER TABLE ledger ADD COLUMN paid_on TEXT;
+ALTER TABLE ledger ADD COLUMN method TEXT;
+''',
     78: '''
 CREATE TABLE rent_overrides (
  id BIGSERIAL PRIMARY KEY,
@@ -1905,6 +1915,11 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (78, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=79').fetchone():
+            for statement in V79.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (79, now()))
         conn.commit()
     except Exception:
         conn.rollback()

@@ -39,7 +39,7 @@ FEATURES = [
     ('owners', 'Owners & portfolios', 'Workspace', ('admin', 'manager', 'finance'), ['owners'], [r'/api/owners', r'/api/portfolios']),
     # ---- finance
     ('invoices', 'Invoices', 'Finance', MONEY, ['invoices'], [r'/api/invoices', r'/api/credit-notes']),
-    ('payments', 'Payment verification', 'Finance', MONEY, ['payments'], [r'/api/proofs', r'/api/invoices/\d+/proof']),
+    ('payments', 'Payment verification', 'Finance', MONEY, ['payments'], [r'/api/proofs', r'/api/invoices/\d+/(?:proof|paid)', r'/api/payments/']),
     ('bank', 'Bank statements & bank connection', 'Finance', MONEY, ['bank'], [r'/api/bank/', r'/api/ponto/', r'/api/rent-baseline']),
     ('arrears', 'Arrears', 'Finance', MONEY, ['arrears'], [r'/api/arrears', r'/api/contracts/\d+/opening-arrears']),
     ('deposits', 'Deposits', 'Finance', MONEY, ['deposits'], [r'/api/deposits']),

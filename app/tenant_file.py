@@ -58,7 +58,7 @@ def tenant_file(tenant_id: int, user=Depends(current_user)):
         invoices = rows(conn, f'SELECT id,contract_id,number,period,due_date,total_cents,released_at,created_at FROM invoices WHERE contract_id IN ({marks}) ORDER BY due_date DESC,id DESC', ids)
         inv_ids = [i['id'] for i in invoices] or [0]
         imarks = ','.join('?' for _ in inv_ids)
-        ledger = rows(conn, f'''SELECT l.id,l.invoice_id,l.kind,l.amount_cents,l.created_at,l.note,l.proof_id,l.payer_tenant_id,(SELECT name FROM tenants WHERE id=l.payer_tenant_id) paid_by,
+        ledger = rows(conn, f'''SELECT l.id,l.invoice_id,l.kind,l.amount_cents,l.created_at,l.note,l.proof_id,l.payer_tenant_id,l.paid_on,l.method,(SELECT 1 FROM ledger r WHERE r.reverses_id=l.id) undone,(SELECT name FROM tenants WHERE id=l.payer_tenant_id) paid_by,
                 (SELECT b.line_id FROM bank_bookings b WHERE b.ledger_id=l.id) bank_line_id FROM ledger l WHERE l.invoice_id IN ({imarks}) ORDER BY l.id''', inv_ids)
         lines = {r['id']: r for r in rows(conn, f'SELECT id,booked_on,iban,name,owner_id FROM bank_lines WHERE id IN ({",".join(str(int(x["bank_line_id"])) for x in ledger if x["bank_line_id"]) or "0"})')}
         proofs = rows(conn, f'SELECT id,invoice_id,amount_cents,paid_on,method,status,review_note,created_at,reviewed_at,document_id FROM payment_proofs WHERE invoice_id IN ({imarks}) ORDER BY id', inv_ids)
@@ -69,7 +69,7 @@ def tenant_file(tenant_id: int, user=Depends(current_user)):
                 continue
             how = 'credit note' if l['kind'] == 'credit_note' else 'reversal' if l['kind'] == 'reversal' else 'bank statement' if l['bank_line_id'] else 'receipt' if l['proof_id'] else 'recorded by staff'
             line = lines.get(l['bank_line_id']) if l['bank_line_id'] else None
-            payments.append({'invoice_id': l['invoice_id'], 'date': (line['booked_on'] if line else l['created_at'][:10]), 'amount_cents': -l['amount_cents'], 'how': how,
+            payments.append({'invoice_id': l['invoice_id'], 'date': (line['booked_on'] if line else l['paid_on'] or l['created_at'][:10]), 'id': l['id'], 'undone': bool(l['undone']), 'can_undo': bool(l['method'] and l['kind'] == 'payment' and not line and not l['undone']), 'amount_cents': -l['amount_cents'], 'how': how,
                              'iban': line['iban'] if line else '', 'payer': line['name'] if line else '', 'proof_id': l['proof_id'], 'paid_by': l['paid_by'] or ''})
         from .co_tenants import invoice_shares
         for i in invoices:

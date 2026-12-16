@@ -2390,4 +2390,6 @@ def index(request: Request, token: str = ''):
 from .mailbox import router as mailbox_router
 from .contract_end import router as contract_end_router
 app.include_router(contract_end_router)
+from .manual_paid import router as manual_paid_router
+app.include_router(manual_paid_router)
 app.include_router(mailbox_router)

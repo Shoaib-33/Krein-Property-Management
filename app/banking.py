@@ -267,6 +267,8 @@ def match(conn, company_id, line, reach=None):
     """Decide what a bank line pays. Returns (status, tenant_id, allocations[(invoice, cents)], reason)."""
     reach = reach or Reach()
     amount = line['amount_cents']
+    from .manual_paid import in_doubt, same_payment   # an admin may have marked this very payment as paid already: link it, never book it twice
+    by_hand = 'This payment was already marked as paid by hand. The bank statement confirms it; nothing is booked twice.'
     # 1. invoice numbers in the description
     numbers = {f'{p.upper()}-{int(a)}-{b}-{c}' for p, a, b, c in INVOICE_NO.findall(line['description'] or '')}
     if numbers:
@@ -278,6 +280,10 @@ def match(conn, company_id, line, reach=None):
         open_ = [f for f in found if f['balance_cents'] > 0]
         if found:
             tenant = found[0]['tenant_id']
+            for f in found:
+                known = same_payment(conn, company_id, line, invoice_id=f['id'], any_day=f['balance_cents'] <= 0)
+                if known:
+                    return 'booked', tenant, [(known, amount)], by_hand
             if open_ and sum(f['balance_cents'] for f in open_) == amount:
                 return 'booked', tenant, [(f, f['balance_cents']) for f in open_], 'Invoice number in the description and the amount matches.'
             if len(open_) == 1:
@@ -292,7 +298,13 @@ def match(conn, company_id, line, reach=None):
         owners = sorted({r[0] for r in conn.execute('SELECT a.tenant_id FROM tenant_bank_accounts a JOIN tenants t ON t.id=a.tenant_id WHERE a.company_id=? AND a.iban=? AND t.archived_at IS NULL', (company_id, line['iban']))})
         owners = [t for t in owners if any(reach.ok(c[0]) for c in conn.execute('SELECT contract_id FROM contract_people WHERE tenant_id=?', (t,)))]
         if len(owners) == 1:
+            theirs = [c[0] for c in conn.execute('SELECT contract_id FROM contract_people WHERE tenant_id=?', (owners[0],)) if reach.ok(c[0])]
+            known = same_payment(conn, company_id, line, contract_ids=theirs)
             opens = open_invoices(conn, company_id, {owners[0]}, reach)
+            if known and in_doubt(line, known, opens):
+                return 'suggested', owners[0], [(known, amount)], 'This can be the payment that was already marked as paid by hand, or the rent of a month that is still open. Choose the invoice.'
+            if known:
+                return 'booked', owners[0], [(known, amount)], by_hand
             exact = next((o for o in opens if o['balance_cents'] == amount), None)   # oldest first: the next open month
             if exact:
                 return 'booked', owners[0], [(exact, amount)], f"Known bank account of this tenant and the amount matches the next open month ({exact['period']})."
@@ -326,6 +338,11 @@ def match(conn, company_id, line, reach=None):
         return 'suggested', n['tenant_id'], [({'id': n['invoice_id'], 'number': n['number'], 'contract_id': n['contract_id']}, amount)], f'The tenant said they paid this amount on {n["paid_on"]}.'
     # 4. name and amount
     payer = words(line['name'])
+    if payer:
+        named = [r[0] for r in conn.execute('SELECT cp.contract_id,t.name FROM contract_people cp JOIN tenants t ON t.id=cp.tenant_id WHERE cp.company_id=? AND t.archived_at IS NULL', (company_id,)) if payer & words(r[1]) and reach.ok(r[0])]
+        known = same_payment(conn, company_id, line, contract_ids=named)
+        if known:
+            return 'suggested', known['tenant_id'], [(known, amount)], 'The payer name and the amount fit a payment that was already marked as paid by hand. Confirm links it; nothing is booked twice.'
     candidates = []
     from .co_tenants import open_share
     for o in open_invoices(conn, company_id, None, reach):
@@ -395,6 +412,10 @@ def book(conn, company_id, line_id, allocations, user_id, tenant_id, reason):
     who = 'Landlord bank' if line['owner_id'] else 'Bank'
     for invoice, amount in allocations:
         if amount <= 0:
+            continue
+        if invoice.get('ledger_id'):   # marked as paid by hand before: only link the bank line to that payment
+            conn.execute('INSERT INTO bank_bookings(line_id,ledger_id) VALUES(?,?)', (line_id, invoice['ledger_id']))
+            conn.execute("UPDATE payment_notices SET status='confirmed',bank_line_id=?,confirmed_at=? WHERE invoice_id=? AND status='waiting'", (line_id, now(), invoice['id']))
             continue
         proof = conn.execute("SELECT id FROM payment_proofs WHERE invoice_id=? AND status='pending' AND amount_cents=? ORDER BY id LIMIT 1", (invoice['id'], amount)).fetchone()
         from .co_tenants import person_of
@@ -616,7 +637,13 @@ def confirm_line(line_id: int, data: dict, user=Depends(current_user)):
         left = line['amount_cents']
         chosen = {'id': inv['id'], 'number': inv['number'], 'contract_id': inv['contract_id']}
         allocations = []
-        first = min(left, max(0, balance(conn, inv['id'])))
+        from .manual_paid import same_payment
+        open_now = balance(conn, inv['id'])
+        known = same_payment(conn, line['company_id'], line, invoice_id=inv['id'], any_day=open_now <= 0)
+        if known:
+            book(conn, line['company_id'], line_id, [(known, left)], user['id'], tenant, 'Confirmed by ' + user['name'] + '. Already marked as paid by hand.')
+            return {'ok': True, 'booked': [{'invoice_id': inv['id'], 'amount_cents': left}], 'linked': True}
+        first = min(left, max(0, open_now))
         if first:
             allocations.append([chosen, first])
             left -= first
@@ -762,6 +789,8 @@ def undo_line(line_id: int, data: dict, user=Depends(current_user)):
         if line['status'] != 'booked':
             raise HTTPException(409, 'This payment is not booked.')
         for b in conn.execute('SELECT g.ledger_id,l.* FROM bank_bookings g JOIN ledger l ON l.id=g.ledger_id WHERE g.line_id=?', (line_id,)).fetchall():
+            if b['method']:   # marked as paid by hand: only the link goes, the payment itself is taken back on the home page
+                continue
             insert(conn, 'ledger', {'company_id': b['company_id'], 'contract_id': b['contract_id'], 'invoice_id': b['invoice_id'], 'kind': 'reversal', 'amount_cents': -b['amount_cents'], 'payer_tenant_id': b['payer_tenant_id'],
                                     'reverses_id': b['ledger_id'], 'created_by': user['id'], 'created_at': now(), 'note': 'Bank booking taken back: ' + note})
             if b['proof_id']:

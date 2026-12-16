@@ -270,7 +270,7 @@ window.kreinCases = (() => {
     const M = f.money, box = (label, value, foot, act = '') => `<div class="stat"><div class="stat-top">${e(label)}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div>${act ? `<div class="stat-act">${act}</div>` : ''}</div>`;
     const tempCents = M ? M.temporary_cents : live && tNow ? tNow.basic_cents + tNow.service_cents : null;
     const changeRent = canRent && staff && live ? mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${live.id}"`) : '';
-    const pay = canRent && M && M.due ? mb('Record payment', `data-action="staff-proof" data-id="${M.due.invoice_id}"`) : '';
+    const pay = canRent && M && M.due ? kreinPaid.btn(M.due.invoice_id, M.due.amount_cents, M.due.number) || mb('Record payment', `data-action="staff-proof" data-id="${M.due.invoice_id}"`) : '';
     const earlier = M && M.earlier_cents > 0 ? `<span class="late-text">${eur(M.earlier_cents)}</span> <span>from earlier tenants</span>` : '';
     const figures = `<div class="summary-grid tf-stats pf-figures">
       ${box('Rent per month', live && live.basic_cents != null ? eur(tempCents ?? (live.basic_cents || 0) + (live.service_cents || 0)) : '—', !live ? (nextC ? `<span>Contract starts ${e(day(nextC.start_date))}</span>` : '<span>No running contract</span>')
@@ -305,8 +305,8 @@ window.kreinCases = (() => {
     const fin = !M ? panel('Payments', '', '<p class="pf-coming">Only the finance team and managers see the payments of a home.</p>')
       : panel('Invoices of this home', `Invoiced in ${year}: ${eur(billed)} · received: ${eur(received)}`, table(['Month', 'Tenant', 'Amount', 'Still open', 'Status', ''], invs.slice(0, 24).map(i => [
         `<strong>${e(new Intl.DateTimeFormat(document.documentElement.lang === 'nl' ? 'nl-NL' : 'en-GB', {month: 'long', year: 'numeric'}).format(new Date(i.period + '-01T12:00:00')))}</strong><small>${e(i.number)}</small>`, who(i.contract_id), `<span class="amount">${eur(i.total_cents)}</span>`,
-        i.balance_cents > 0 ? `<strong class="late-text">${eur(i.balance_cents)}</strong>` : '—', IS(i), `<div class="actions">${canRent && i.balance_cents > 0 ? mb('Record payment', `data-action="staff-proof" data-id="${i.id}"`) : ''}<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">Open</button></div>`]), 'No invoices yet.'))
-      + panel('Payments received', '', table(['Date', 'Tenant', 'Amount', 'Invoice', 'How'], M.payments.slice(0, 24).map(x => [e(dateLabel(x.paid_on)), who(x.contract_id), `<strong class="${x.amount_cents < 0 ? 'late-text' : ''}">${eur(x.amount_cents)}</strong>`, e(x.number), e(x.how)]), 'No payments yet.'))
+        i.balance_cents > 0 ? `<strong class="late-text">${eur(i.balance_cents)}</strong>` : '—', IS(i), `<div class="actions">${canRent && i.balance_cents > 0 ? kreinPaid.btn(i.id, i.balance_cents, i.number) || mb('Record payment', `data-action="staff-proof" data-id="${i.id}"`) : ''}<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">Open</button></div>`]), 'No invoices yet.'))
+      + panel('Payments received', '', table(['Date', 'Tenant', 'Amount', 'Invoice', 'How', ''], M.payments.slice(0, 24).map(x => [e(dateLabel(x.paid_on)), who(x.contract_id), `<strong class="${x.amount_cents < 0 ? 'late-text' : ''}">${eur(x.amount_cents)}</strong>`, e(x.number), `<span>${e(x.how)}</span>`, kreinPaid.undo(x)]), 'No payments yet.'))
       + (window.kreinWork ? window.kreinWork.finance(f, role, received) : '')
       + (window.kreinRentHistory ? window.kreinRentHistory.panel(p.id) : '');   // missing and short months from the rent workbook (static/rent_baseline.js)
 
