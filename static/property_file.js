@@ -100,7 +100,7 @@ window.kreinCases = (() => {
     const addC = canPaper ? mb('Add contract', 'data-pf="contract"', true) : '', signC = canContract ? mb('Send contract for signature', 'data-pf="sign"') : '';
     const contracts = panel('Contracts', `${f.contracts.length} contract${f.contracts.length === 1 ? '' : 's'}`, table(['Tenant', 'Period', 'Rent / month', 'Deposit', 'Status', ''], f.contracts.map(c => [
       `<strong>${e(c.tenant_name)}</strong><small>${e(c.tenant_email)}</small>`, `${e(day(c.start_date))} – ${c.end_date ? e(day(c.end_date)) : 'open-ended'}`,
-      c.basic_cents != null ? `<span class="amount">${eur((c.basic_cents || 0) + (c.service_cents || 0))}</span><small>basic ${eur(c.basic_cents)} + service ${eur(c.service_cents)}</small>` : '—',
+      c.basic_cents != null ? `<span class="amount">${eur((c.basic_cents || 0) + (c.service_cents || 0))}</span><small>basic ${eur(c.basic_cents)} + service ${eur(c.service_cents)}</small>${c.pay_at_end ? '<small>Paid at the end of the month</small>' : ''}` : '—',
       eur(c.deposit_cents), badge(c.end_date && c.end_date < today() ? 'ended' : c.status),
       `<div class="actions"><button type="button" class="button small" data-action="contract-detail" data-id="${c.id}">Open file</button>${canContract ? mb('Edit', `data-pf="c-edit" data-id="${c.id}"`) : ''}${['admin', 'manager'].includes(role) ? mb('Delete', `data-pf="c-delete" data-id="${c.id}"`) : ''}</div>`]), 'No contracts yet.').replace(/<div class="empty">[\s\S]*$/, () =>
       empty('No contract yet', 'Record the contract of the tenant who lives here, or send one to sign online. This home is chosen for you.', `<div class="actions tf-empty-acts">${addC}${signC}</div>`))
@@ -390,7 +390,8 @@ window.kreinCases = (() => {
         ['end_date', 'End date (empty: open-ended)', 'date', {value: c.end_date || '', required: false}],
         ['deposit', 'Agreed deposit (€)', 'number', {value: amt(c.deposit_cents) || '0', step: '0.01'}],
         ['basic_rent', 'Basic monthly rent (€)', 'number', {value: amt(c.basic_cents), step: '0.01'}], ['service_charge', 'Monthly service charge (€)', 'number', {value: amt(c.service_cents) || '0', step: '0.01'}],
-        ['rent_from', 'A changed rent applies from', 'date', {value: today().slice(0, 8) + '01', required: false, hint: 'Only used when you change the rent. The rent history is kept.'}]],
+        ['rent_from', 'A changed rent applies from', 'date', {value: today().slice(0, 8) + '01', required: false, hint: 'Only used when you change the rent. The rent history is kept.'}],
+        selectField('pay_at_end', 'When is the rent paid? (as the contract says)', [['0', 'In advance, by the start of the month'], ['1', 'At the end of the month, for that month']], {value: c.pay_at_end ? '1' : '0', wide: true, hint: 'Invoices are then due on the first or on the last day of the month. Draft invoices not sent yet follow; sent invoices keep their date.'})],
         async data => { const r = await api(`/api/contracts/${c.id}/edit`, {method: 'POST', body: data}); ui.file = null; load(); refresh();
           if (r.invoices) setTimeout(() => toast('Contract saved. Invoices already made keep their amount; a new rent applies to the next invoices.'), 50); },
         {intro: `Signed ${e(day(c.signed_on))}, starts ${e(day(c.start_date))}. The signing and start date are locked: if one of them is wrong, delete the contract and record it again (possible until invoices were sent or payments came in).`,
@@ -521,10 +522,15 @@ window.kreinCases = (() => {
       modal('Photo of the home', `<img class="pf-photo-big" src="/api/documents/${x.id}/file" alt="${e(x.name)}"><div class="modal-footer"><a class="button small" href="/api/documents/${x.id}/file?download=1">Download</a>${window.kreinDocs ? window.kreinDocs.removeBtn(x) : ''}</div>`);
     } else if (act === 'upload') {
       const folders = window.kreinFolders ? window.kreinFolders.options(p.id) : [];
-      formModal('Upload a document for this home', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}], selectField('kind', 'Type', ui.file.doc_kinds || ['General'], {value: el.dataset.docKind || 'General'}),
+      formModal('Upload a document for this home', [['file', 'Files (PDF, JPEG, PNG or WebP, up to 20 at once, max 25 MB each)', 'file', {wide: true, multiple: true, maxMb: 25, maxFiles: 20}], selectField('kind', 'Type', ui.file.doc_kinds || ['General'], {value: el.dataset.docKind || 'General'}),
         ...(folders.length ? [selectField('folder_id', 'Folder (optional)', [['', 'No folder'], ...folders], {required: false, value: el.dataset.folder || ''})] : [])],
-        async (data, fd) => { await api(`/api/properties/${p.id}/documents`, {method: 'POST', body: fd}); ui.file = null; load(); },
-        {intro: 'The type is suggested from the file name. The document stays with this home, also when the tenant changes. Do not upload identity documents or citizen service numbers.', submit: 'Upload', success: 'Document uploaded.'});
+        async (data, fd) => {
+          const reload = () => { ui.file = null; load(); };
+          if (window.kreinDocs) await window.kreinDocs.sendEach(document.getElementById('record-form'), fd, `/api/properties/${p.id}/documents`, reload);
+          else await api(`/api/properties/${p.id}/documents`, {method: 'POST', body: fd});
+          reload();
+        },
+        {intro: 'Choose one or more files: the type is suggested from each file name. The document stays with this home, also when the tenant changes. Do not upload identity documents or citizen service numbers.', submit: 'Upload', success: 'Document uploaded.'});
       if (window.kreinDocs) window.kreinDocs.enhanceForm(ui.file.doc_kinds, el.dataset.docKind);
     }
   });

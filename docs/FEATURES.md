@@ -190,7 +190,7 @@ The staff screens do not download the whole history any more. `GET /api/data` se
 - Opening an old month on the Overview loads that month on demand (`/api/periods/{YYYY-MM}`). The month-by-month analysis uses the all-time totals.
 - Tickets draw 40 conversations at a time ("Show more"); a search shows every match.
 - Tenants, contracts and properties are sent in full. Repairs, tasks, requests, letters, messages and documents are sent when they are still open or from the last `KREIN_HISTORY_MONTHS` months (default 13); older closed items stay in the database, the tenant export and the reports. With 300 tenants and 5 years of history the page load is about 2.8 MB (0.6 s) instead of 15.8 MB.
-- Request bodies above `KREIN_MAX_BODY_MB` (default 12) are refused before they are read. The interactive API pages (`/docs`, `/openapi.json`) are off unless `KREIN_API_DOCS=1`.
+- Request bodies above `KREIN_MAX_BODY_MB` (default 12) are refused before they are read; office document uploads (`/api/documents`, `/api/properties/{id}/documents`) allow one file of up to 25 MB. The interactive API pages (`/docs`, `/openapi.json`) are off unless `KREIN_API_DOCS=1`.
 
 ## English and Dutch
 

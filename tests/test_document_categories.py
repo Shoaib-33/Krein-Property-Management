@@ -91,5 +91,25 @@ class DocumentCategoryTests(unittest.TestCase):
         self.assertIn('a deposit', r.json()['detail'])
 
 
+    def test_office_documents_up_to_25_mb(self):
+        """Office documents may be 25 MB (scanned contracts); other uploads keep 10 MB."""
+        h = self.login('manager@krein.local')
+        with db.connect() as conn:
+            pid = conn.execute('SELECT id FROM properties WHERE company_id=1 LIMIT 1').fetchone()[0]
+            inv = conn.execute("SELECT i.id FROM invoices i JOIN contracts c ON c.id=i.contract_id WHERE c.company_id=1 LIMIT 1").fetchone()
+        big = PDF + b'0' * (12 * 1024 * 1024)
+        r = self.client.post('/api/documents', headers=h, data={'company_id': '1', 'kind': 'General'}, files={'file': ('scan.pdf', big, 'application/pdf')})
+        self.assertEqual(r.status_code, 200, r.text[:200])
+        r = self.client.post(f'/api/properties/{pid}/documents', headers=h, data={'kind': 'General'}, files={'file': ('scan.pdf', big, 'application/pdf')})
+        self.assertEqual(r.status_code, 200, r.text[:200])
+        too_big = PDF + b'0' * (25 * 1024 * 1024)
+        r = self.client.post('/api/documents', headers=h, data={'company_id': '1', 'kind': 'General'}, files={'file': ('scan.pdf', too_big, 'application/pdf')})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn('larger than 25 MB', r.json()['detail'])
+        if inv:   # a payment receipt still stops at 10 MB
+            r = self.client.post(f'/api/invoices/{inv[0]}/proof', headers=h, data={'amount': '1', 'paid_on': '2026-12-01', 'method': 'Bank transfer'}, files={'file': ('receipt.pdf', big, 'application/pdf')})
+            self.assertIn(r.status_code, (413, 422), r.text[:200])
+            self.assertNotEqual(r.status_code, 200)
+
 if __name__ == '__main__':
     unittest.main()

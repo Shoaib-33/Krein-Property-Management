@@ -72,6 +72,17 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
             else:
                 status = 'active'   # the end date was removed: the tenancy runs on
         conn.execute('UPDATE contracts SET end_date=?,deposit_cents=?,status=? WHERE id=?', (end, deposit, status, contract_id))
+        pay_at_end = c['pay_at_end']
+        if data.get('pay_at_end') is not None:   # when the rent is paid: in advance, or at the end of the month (the contract says)
+            pay_at_end = 1 if str(data.get('pay_at_end')).lower() in ('1', 'true', 'end') else 0
+            if pay_at_end != c['pay_at_end']:
+                conn.execute('UPDATE contracts SET pay_at_end=? WHERE id=?', (pay_at_end, contract_id))
+                import json
+                for d in conn.execute('SELECT id,snapshot FROM invoices WHERE contract_id=? AND released_at IS NULL', (contract_id,)).fetchall():
+                    snap = json.loads(d['snapshot'] or '{}')   # drafts not sent yet follow; sent invoices keep their due date
+                    day = snap.get('to') if pay_at_end else snap.get('from')
+                    if day:
+                        conn.execute('UPDATE invoices SET due_date=? WHERE id=?', (day, d['id']))
         # the rent history cannot be rewritten: a different rent is a new rent from a date, like a rent increase
         versions = conn.execute('SELECT * FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (contract_id,)).fetchall()
         past = [v for v in versions if v['effective_from'] <= today]
@@ -87,9 +98,9 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
                          (c['company_id'], contract_id, rent_from, basic, service, now(), user['id']))
         invoiced = conn.execute('SELECT 1 FROM invoices WHERE contract_id=? AND period>=?', (contract_id, (rent_from or '9999')[:7])).fetchone()
         audit(conn, user['id'], c['company_id'], 'edited', 'contract', contract_id,
-              {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'],
+              {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'], 'pay_at_end': c['pay_at_end'],
                           'basic_cents': current['basic_cents'] if current else None, 'service_cents': current['service_cents'] if current else None},
-               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from}})
+               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from}})
     return {'ok': True, 'invoices': bool(invoiced)}
 
 

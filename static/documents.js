@@ -63,17 +63,56 @@
       const ok = k => (!allowed || allowed.includes(k)) && (canMoney() || !MONEY.includes(k));
       sel.innerHTML = CATS.map(([, name, , kinds]) => { const list = kinds.filter(ok); return list.length ? `<optgroup label="${e(name)}">${list.map(k => `<option value="${e(k)}"${k === (pick || 'General') ? ' selected' : ''}>${e(label(k))}</option>`).join('')}</optgroup>` : ''; }).join('');
       let touched = false;
-      sel.addEventListener('change', ev => { if (ev.isTrusted) touched = true; });
+      sel.__ok = ok;   // which types this form allows (also for the type of each file when several are chosen)
+      sel.addEventListener('change', ev => { if (ev.isTrusted) { touched = true; sel.dataset.touched = '1'; } });
       const hint = document.createElement('small'); hint.className = 'doc-suggest'; hint.hidden = true;
       sel.closest('label, .field, div')?.append(hint);
       file.addEventListener('change', () => {
         const f = file.files && file.files[0], k = f ? suggest(f.name) : '';
+        if (file.files && file.files.length > 1) {   // several files: each gets the type its own name suggests
+          hint.hidden = touched;
+          hint.textContent = window.kreinT ? kreinT('Several files: each gets the type suggested by its own name. Files without a suggestion get the type chosen here.') : 'Several files: each gets the type suggested by its own name. Files without a suggestion get the type chosen here.';
+          return;
+        }
         if (!k || !ok(k)) { hint.hidden = true; return; }
         if (!touched) sel.value = k;
         hint.hidden = false;
         hint.textContent = `Suggested from the file name: ${label(k)} (${CATS.find(c => c[0] === catOf(k))[1]})`;
       });
     }, 60);
+  }
+
+  // several files in one upload form: each is sent on its own request (one request stays under the host's limit).
+  // A retry after an error sends only the files that did not go through yet.
+  const nl = () => (document.documentElement.lang || '').startsWith('nl');
+  async function sendEach(form, fd, url, after) {
+    const files = fd.getAll('file').filter(f => f && f.size);
+    if (!files.length) throw new Error(nl() ? 'Kies minstens één bestand.' : 'Choose at least one file.');
+    const sent = form.__sent || (form.__sent = new Set()), key = f => `${f.name}|${f.size}|${f.lastModified}`;
+    const sel = form.querySelector('select[name="kind"]'), perFile = files.length > 1 && sel && sel.dataset.touched !== '1';
+    const btn = form.querySelector('button[type="submit"]'), label = btn.textContent, failed = [];
+    let i = 0;
+    for (const f of files) {
+      i++;
+      if (sent.has(key(f))) continue;
+      if (files.length > 1) btn.textContent = nl() ? `Bezig met uploaden: ${i} van ${files.length}…` : `Uploading ${i} of ${files.length}…`;
+      const one = new FormData();
+      for (const [k, v] of fd.entries()) if (k !== 'file') one.append(k, v);
+      one.append('file', f);
+      const k = perFile ? suggest(f.name) : '';
+      if (k && (!sel.__ok || sel.__ok(k))) one.set('kind', k);
+      try { await api(url, {method: 'POST', body: one}); sent.add(key(f)); }
+      catch (err) { failed.push(`${f.name}: ${String(window.kreinT ? kreinT(err.message) : err.message).replace(/\.+$/, "")}`); }
+    }
+    btn.textContent = label;
+    const done = files.filter(f => sent.has(key(f))).length;
+    if (failed.length) {
+      if (done && after) await Promise.resolve(after()).catch(() => {});
+      throw new Error(nl() ? `${done} van ${files.length} bestanden geüpload. Niet geüpload: ${failed.join('; ')}. Klik nogmaals om alleen deze te versturen.`
+        : `${done} of ${files.length} files uploaded. Not uploaded: ${failed.join('; ')}. Press the button again to send only these.`);
+    }
+    if (files.length > 1) toast(nl() ? `${files.length} documenten geüpload.` : `${files.length} documents uploaded.`);
+    return done;
   }
 
   // ---- one list with category tabs and search; used on the Documents page and on a home's page ----
@@ -126,7 +165,7 @@
         `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${removeBtn(d)}</div>`];
     };
     return H + `<section class="panel docs-panel">${window.kreinDocs.list('all', docs, ['Document', 'Category', 'Home / tenant', 'Added', ''], cols, 'Upload rental agreements, invoices, energy labels, VvE papers and more.')}
-      <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 10 MB each. Do not upload identity documents or citizen service numbers.</p></section>`;
+      <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 25 MB each. Do not upload identity documents or citizen service numbers.</p></section>`;
   }
   const baseRender = renderPage;
   renderPage = () => state.page === 'documents' ? page() : baseRender();
@@ -134,7 +173,7 @@
   // the upload form: the type grouped by category and suggested from the file name, and the home it belongs to
   uploadDocument = (preset = {}) => {
     const homes = rows('properties').filter(p => !p.archived_at).sort((a, b) => String(a.address || a.name).localeCompare(String(b.address || b.name)));
-    formModal('Upload document', [['file', 'File (PDF, JPEG, PNG or WebP, max 10 MB)', 'file', {wide: true}],
+    formModal('Upload document', [['file', 'Files (PDF, JPEG, PNG or WebP, up to 20 at once, max 25 MB each)', 'file', {wide: true, multiple: true, maxMb: 25, maxFiles: 20}],
       selectField('kind', 'Type', ['General']),
       selectField('property_id', 'Home (optional)', homes.map(p => [p.id, [p.address || p.name, p.city].filter(Boolean).join(', ')]), {optional: true, required: false, value: preset.property || ''}),
       selectField('contract_id', 'Tenancy (optional)', contractOptions(), {optional: true, required: false}),
@@ -143,9 +182,9 @@
       fd.append('company_id', state.company);
       const folder = data.folder_id ? byId('document_folders', Number(data.folder_id)) : null;   // a home's folder files the document on that home
       if (folder && folder.property_id && !data.property_id && !data.contract_id) fd.set('property_id', folder.property_id);
-      await api('/api/documents', {method: 'POST', body: fd});
+      await sendEach(document.getElementById('record-form'), fd, '/api/documents', refresh);
     },
-    {intro: 'Choose the file: the type is suggested from its name. A document of a tenancy is also listed with its home.', submit: 'Upload document'});
+    {intro: 'Choose one or more files: the type is suggested from each file name. A document of a tenancy is also listed with its home.', submit: 'Upload'});
     enhanceForm();
   };
 
@@ -165,5 +204,5 @@
     if (box) { box.innerHTML = body(id); if (window.kreinTranslate) window.kreinTranslate(box); }
   });
 
-  window.kreinDocs = {CATS, catOf, label, suggest, enhanceForm, list, nameCell, catCell, fileBtns, removeBtn};
+  window.kreinDocs = {CATS, catOf, label, suggest, enhanceForm, sendEach, list, nameCell, catCell, fileBtns, removeBtn};
 })();

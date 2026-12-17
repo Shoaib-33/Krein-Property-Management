@@ -85,7 +85,7 @@ def video_limit():
 
 class BodyLimit:
     """Refuse a request body above KREIN_MAX_BODY_MB (default 12 MB) before it is read, so nobody can fill the disk or memory
-    with huge uploads (files themselves are limited to 10 MB further on)."""
+    with huge uploads (files themselves are limited to 10 MB further on; an office document to 25 MB, with a higher limit for its path)."""
     def __init__(self, inner):
         self.inner = inner
         try:
@@ -99,7 +99,9 @@ class BodyLimit:
         limit = self.limit
         path = scope.get('path', '')
         if path == '/api/tenant/repairs' or (path.startswith('/api/tenant/requests/') and path.endswith('/video')) or (path.startswith(('/api/repairs/', '/api/tenant/repairs/')) and path.endswith('/photos')):
-            limit = video_limit() + (MAX_REPAIR_PHOTOS * 10 + 2) * 1024 * 1024   # a tenant's video and up to MAX_REPAIR_PHOTOS photos
+            limit = video_limit() + (MAX_REPAIR_PHOTOS * MAX_FILE_MB + 2) * 1024 * 1024   # a tenant's video and up to MAX_REPAIR_PHOTOS photos
+        elif path == '/api/documents' or (path.startswith('/api/properties/') and path.endswith('/documents')):
+            limit = max(limit, (MAX_DOC_MB + 2) * 1024 * 1024)   # one office document of up to MAX_DOC_MB
         length = dict(scope.get('headers') or []).get(b'content-length')
         if length is not None and (not length.isdigit() or int(length) > limit):
             return await JSONResponse({'detail': 'This upload is too large.'}, status_code=413)(scope, receive, send)
@@ -272,7 +274,8 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
         extra, adjustment_ids, extra_sum = apply_adjustments(conn, c['id'], b + s)
         if extra:   # a year-end settlement: refund or extra payment as its own line
             snapshot['extra_items'] = extra
-        invoice_id = insert(conn, 'invoices', {'company_id': company_id, 'contract_id': c['id'], 'number': number, 'period': period, 'due_date': start.isoformat(), 'basic_cents': b, 'service_cents': s, 'total_cents': b+s+extra_sum, 'snapshot': json.dumps(snapshot), 'created_at': now()})
+        due = (end if c['pay_at_end'] else start).isoformat()   # in advance by the start, or (contract says so) at the end of the month
+        invoice_id = insert(conn, 'invoices', {'company_id': company_id, 'contract_id': c['id'], 'number': number, 'period': period, 'due_date': due, 'basic_cents': b, 'service_cents': s, 'total_cents': b+s+extra_sum, 'snapshot': json.dumps(snapshot), 'created_at': now()})
         insert(conn, 'ledger', {'company_id': company_id, 'contract_id': c['id'], 'invoice_id': invoice_id, 'kind': 'invoice', 'amount_cents': b+s+extra_sum, 'created_by': user_id, 'created_at': now(), 'note': number})
         for aid in adjustment_ids:
             conn.execute('UPDATE invoice_adjustments SET invoice_id=? WHERE id=?', (invoice_id, aid))
@@ -286,7 +289,7 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
         from .portal_access import notify_staff, notify_tenant
         portal_ready = conn.execute('SELECT 1 FROM contract_people cp JOIN portal_accounts a ON a.tenant_id=cp.tenant_id AND a.company_id=cp.company_id WHERE cp.contract_id=? AND a.enabled=1', (c['id'],)).fetchone()
         if portal_ready:
-            notify_tenant(conn, c['id'], 'Monthly rent bill ready', f'Invoice {number} for {period} is available. Amount: {euros(b+s)}. Due: {start.isoformat()}.', 'payments')
+            notify_tenant(conn, c['id'], 'Monthly rent bill ready', f'Invoice {number} for {period} is available. Amount: {euros(b+s)}. Due: {due}.', 'payments')
         else:
             notify_staff(conn, company_id, 'Rent bill issued; tenant portal not active', f'{c["tenant_name"]} has a new invoice ({number}) but no active tenant portal account to receive the alert.', 'tenants', contract_id=c['id'])
         count += 1
@@ -1193,7 +1196,8 @@ def public_details(token: str):
         return {'number': inv['number'], 'period': inv['period'], 'due_date': inv['due_date'], 'total_cents': inv['total_cents'], 'balance_cents': invoice_balance(conn, inv['id']), 'tenant_name': snap['tenant_name'], 'property': snap['address'], 'company': snap['company_name'], 'payment_instructions': snap['payment_instructions'], 'submissions': proofs}
 
 
-MAX_FILE_MB = 10          # documents, receipts and photos
+MAX_FILE_MB = 10          # receipts, photos and the tenant's files
+MAX_DOC_MB = 25           # documents the office uploads (scanned contracts can be large); stays under the host's 32 MB per request
 MAX_PIXELS = 50_000_000   # a photo larger than 50 megapixels is refused (a 200 MP phone photo is very rare; a forged header is the usual cause)
 
 
@@ -1212,14 +1216,14 @@ def check_image(content, what='photo'):
     return width, height
 
 
-async def read_upload(file):
-    """A document or photo: PDF, JPEG, PNG or WebP, at most 10 MB. The type is read from the file, not from its name."""
-    content = await file.read(MAX_FILE_MB * 1024 * 1024 + 1)
+async def read_upload(file, max_mb=MAX_FILE_MB):
+    """A document or photo: PDF, JPEG, PNG or WebP, at most max_mb (10 MB, office documents 25 MB). The type is read from the file, not from its name."""
+    content = await file.read(max_mb * 1024 * 1024 + 1)
     await file.close()
     if not content:
         raise HTTPException(422, 'The file is empty.')
-    if len(content) > MAX_FILE_MB * 1024 * 1024:
-        raise HTTPException(422, f'The file is larger than {MAX_FILE_MB} MB. Take a smaller photo or scan, or split the document.')
+    if len(content) > max_mb * 1024 * 1024:
+        raise HTTPException(422, f'The file is larger than {max_mb} MB. Take a smaller photo or scan, or split the document.')
     if content.startswith(b'%PDF-'):
         mime, ext = 'application/pdf', '.pdf'
     elif content.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -1280,7 +1284,7 @@ async def upload_document(company_id: int = Form(...), kind: str = Form('General
             linked(conn, 'properties', pid, company_id)
             if cid and contract['property_id'] != pid:
                 raise HTTPException(422, 'This tenancy is not for the chosen home.')
-    upload = await read_upload(file)
+    upload = await read_upload(file, MAX_DOC_MB)
     with transaction() as conn:
         doc_id = save_document(conn, company_id, cid, user['id'], kind[:80], upload)
         if pid:   # a document of the home itself: it stays with the home when tenants change

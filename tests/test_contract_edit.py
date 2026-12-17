@@ -85,5 +85,33 @@ class ContractEditTests(unittest.TestCase):
         self.assertIn('End the tenancy', r.json()['detail'])
 
 
+    def test_rent_paid_at_the_end_of_the_month(self):
+        """Some contracts say the rent is paid at the end of the month for that month: the invoice is due on the last day."""
+        from app.main import issue_month
+        from app.schedule import payment_schedule
+        pid, cid, _ = self.new_contract()
+        with db.transaction() as conn:
+            issue_month(conn, 1, '2027-02', 1, only_contracts={cid}, draft=True)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT due_date FROM invoices WHERE contract_id=? AND period='2027-02'", (cid,)).fetchone()[0], '2027-02-01')
+        r = self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '0', 'basic_rent': '1150', 'service_charge': '200', 'pay_at_end': True})
+        self.assertEqual(r.status_code, 200, r.text)
+        c = next(x for x in self.manager.get(f'/api/properties/{pid}/file').json()['contracts'] if x['id'] == cid)
+        self.assertEqual(c['pay_at_end'], 1)
+        with db.transaction() as conn:
+            # the draft not sent yet follows; a new month is due on its last day
+            self.assertEqual(conn.execute("SELECT due_date FROM invoices WHERE contract_id=? AND period='2027-02'", (cid,)).fetchone()[0], '2027-02-28')
+            issue_month(conn, 1, '2027-03', 1, only_contracts={cid}, draft=True)
+            self.assertEqual(conn.execute("SELECT due_date FROM invoices WHERE contract_id=? AND period='2027-03'", (cid,)).fetchone()[0], '2027-03-31')
+            contract = conn.execute('SELECT * FROM contracts WHERE id=?', (cid,)).fetchone()
+            from datetime import date
+            nxt = payment_schedule(conn, contract, today=date(2027, 4, 2))['next']
+            self.assertEqual(nxt['date'], '2027-04-30')
+        # back to paying in advance
+        r = self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '0', 'basic_rent': '1150', 'service_charge': '200', 'pay_at_end': False})
+        self.assertEqual(r.status_code, 200, r.text)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT due_date FROM invoices WHERE contract_id=? AND period='2027-03'", (cid,)).fetchone()[0], '2027-03-01')
+
 if __name__ == '__main__':
     unittest.main()

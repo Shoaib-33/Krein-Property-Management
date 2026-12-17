@@ -52,6 +52,14 @@ def bill_day(conn, company_id):
     return max(1, min(28, int(day))) if day else default_bill_day()
 
 
+def pays_at_end(conn, contract):
+    """True when the contract says the rent is paid at the end of the month, for that month (contracts.pay_at_end, V80)."""
+    if 'pay_at_end' in contract.keys():
+        return bool(contract['pay_at_end'])
+    row = conn.execute('SELECT pay_at_end FROM contracts WHERE id=?', (contract['id'],)).fetchone()
+    return bool(row and row[0])
+
+
 def payment_schedule(conn, contract, today=None, staff=True):
     """staff=False (the tenant's own portal): a draft invoice is not shown as such; the date and the agreed rent are."""
     today = today or local_today()
@@ -70,6 +78,7 @@ def payment_schedule(conn, contract, today=None, staff=True):
         out['due'] = {'invoice_id': due['id'], 'number': due['number'], 'period': due['period'], 'date': due['due_date'], 'amount_cents': due['balance'], 'days': days,
                       'overdue': days < -GRACE_DAYS, 'open_count': open_count, 'open_total_cents': open_total}
     if contract['status'] in ('active', 'notice given'):
+        at_end = pays_at_end(conn, contract)
         for k in range(0, 14):
             first = month_start(today, k)
             last = date(first.year, first.month, calendar.monthrange(first.year, first.month)[1])
@@ -90,6 +99,8 @@ def payment_schedule(conn, contract, today=None, staff=True):
                     out['next']['draft'] = True
                 break
             pay_on = max(first, date.fromisoformat(contract['start_date']))
+            if at_end:   # paid at the end of the month, for that month
+                pay_on = min(last, date.fromisoformat(contract['end_date'])) if contract['end_date'] else last
             if pay_on < today:
                 continue
             amount = period_amount(conn, contract, first, last)

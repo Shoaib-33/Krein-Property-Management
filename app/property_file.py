@@ -184,10 +184,10 @@ def edit_details(property_id: int, data: dict, user=Depends(current_user)):
 @router.post('/api/properties/{property_id}/documents')
 async def upload_property_document(property_id: int, kind: str = Form('General'), folder_id: str = Form(''), file: UploadFile = File(...), user=Depends(current_user)):
     """A document of the home itself (energy label, VvE papers, Huurcommissie letters…): it stays with the home when tenants change."""
-    from .main import read_upload, save_document
+    from .main import MAX_DOC_MB, read_upload, save_document
     with connect() as conn:
         prop = record(conn, 'properties', property_id, user, STAFF)
-    upload = await read_upload(file)
+    upload = await read_upload(file, MAX_DOC_MB)
     with transaction() as conn:
         role = authorize(conn, user, prop['company_id'], STAFF)
         if kind == 'supplier invoice' and role not in ('admin', 'manager', 'finance'):
