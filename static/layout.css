@@ -260,3 +260,7 @@ button.pf-card:hover{box-shadow:0 6px 18px #0d352a17}
 .pf-figures .stat:nth-child(5){border-top:3px solid #4f8fa8}
 @media(max-width:640px){.summary-grid.pf-figures{grid-template-columns:1fr 1fr;gap:10px}.pf-figures .stat{padding:14px 12px;min-width:0}.pf-figures .stat-value{font-size:19px;margin:6px 0}.pf-figures .stat:first-child{grid-column:1/-1}.pf-photo-grid{grid-template-columns:1fr 1fr}}
 .pf-figures .stat-foot{display:block}
+
+/* the buttons of a pop-up stay in view at the bottom while its content scrolls, so nobody has to look for them */
+#modal:not(.doc-modal) .modal-body:has(.modal-footer){padding-bottom:0}
+#modal:not(.doc-modal) .modal-body .modal-footer{position:sticky;bottom:0;z-index:3;background:#fff;padding-bottom:18px;box-shadow:0 -10px 14px -10px rgba(16,44,32,.18)}
