@@ -108,6 +108,8 @@
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-rb-move]');
     if (b) { ev.preventDefault(); move(Number(b.dataset.id), b.dataset.rbMove); return; }
+    const ph = ev.target.closest('[data-rb-photos]');
+    if (ph) { ev.preventDefault(); photoForm(Number(ph.dataset.rbPhotos)); return; }
     const n = ev.target.closest('[data-rb-note]');
     if (n) { ev.preventDefault(); noteForm(Number(n.dataset.rbNote)); }
   });
@@ -150,18 +152,35 @@
       return api(`/api/repairs/${id}/update`, {method: 'POST', body: {message: data.message, tenant_visible: false, document_id: doc}});
     }, {intro: `<strong>${e(r.title)}</strong> · only your team sees this note. To inform the tenant, use Add progress note.`, submit: 'Save note', success: 'Note saved.'});
   }
+  // photos of the damage, several at once; the tenant gets one message when they may see them
+  function photoForm(id) {
+    const r = byId('repairs', id); if (!r) return;
+    formModal('Add photos', [
+      ['photos', 'Photos (up to 5, max 10 MB each)', 'file', {wide: true, multiple: true, accept: 'image/jpeg,image/png,image/webp'}],
+      ['tenant_visible', 'The tenant may see these photos', 'checkbox', {value: true, required: false}],
+    ], async (data, fd) => {
+      const files = fd.getAll('photos').filter(f => f && f.size);
+      if (!files.length) throw new Error('Choose at least one photo.');
+      if (files.length > 5) throw new Error('Choose at most 5 photos.');
+      const up = new FormData(); files.forEach(f => up.append('photos', f)); up.append('tenant_visible', data.tenant_visible ? '1' : '');
+      await api(`/api/repairs/${id}/photos`, {method: 'POST', body: up});
+    }, {intro: `<strong>${e(r.title)}</strong><br>${e(homeName(r))}`, submit: 'Add photos', success: 'Photos added.'});
+  }
   const baseShow = showRepair;
   showRepair = id => {
     baseShow(id);
     const r = byId('repairs', id), body = document.querySelector('#modal .modal-body'), foot = body && body.querySelector('.modal-footer');
     if (!r || !body || !foot) return;
     const docs = fileIds(r).map(d => byId('documents', d)).filter(Boolean);
+    const pics = docs.filter(d => /^image\//.test(d.mime || '')), other = docs.filter(d => !pics.includes(d));
     const col = COLS.find(c => c[0] === colOf(r));
     const facts = `<div class="rb-facts"><p><strong>Step:</strong> ${canMove() && col && r.status !== 'requested' ? `<select data-rb-step="${id}" aria-label="Step">${COLS.map(c => `<option value="${c[0]}"${c === col ? ' selected' : ''}>${e(c[1])}</option>`).join('')}</select>` : `<span>${e(col ? col[1] : r.status)}</span>`}</p>${visit(r) ? `<p><strong>Appointment:</strong> <span>${e(when(visit(r)))}</span></p>` : ''}${who(r) ? `<p><strong>Who:</strong> <span>${e(who(r))}</span></p>` : ''}
-      ${docs.length ? `<p><strong>Files:</strong> ${docs.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${e(d.name)}</a>`).join(' · ')}</p>` : ''}
+      ${other.length ? `<p><strong>Files:</strong> ${other.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${e(d.name)}</a>`).join(' · ')}</p>` : ''}
       ${r.completion_note ? `<p><strong>What was done:</strong> ${e(r.completion_note)}</p>` : ''}</div>`;
     foot.insertAdjacentHTML('beforebegin', facts);
+    if (pics.length) body.querySelector('.modal-note')?.insertAdjacentHTML('afterend', `<div class="rb-photos">${pics.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener" title="${e(d.name)}"><img src="/api/documents/${d.id}/file" alt="${e(kreinT('Photo'))}" loading="lazy"></a>`).join('')}</div>`);
     if (foot.parentElement.querySelector('[data-rb-step]')) foot.querySelector('[data-action="repair-status"]')?.remove();   // the step list does this
+    if (canMove()) foot.insertAdjacentHTML('afterbegin', `<button type="button" class="button small" data-rb-photos="${id}">Add photos</button>`);
     if (r.status !== 'requested' && canMove()) foot.insertAdjacentHTML('afterbegin', `<button type="button" class="button small" data-rb-note="${id}">Internal note</button>`);
   };
 })();

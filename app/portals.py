@@ -12,7 +12,7 @@ from . import db, sla
 from .db import audit, connect, now, transaction
 from .security import authorize, current_user, expiry, linked, password_hash, password_matches, record, token_hash
 from .portal_access import contractor_job, notify, notify_staff, notify_tenant, share_document, tenant_contract, tenant_record
-from .main import date_field, euros, insert, integer, invoice_balance, invoice_pdf_bytes, money, pdf_response, read_upload, save_document, submit_proof, task, text_field, choice
+from .main import shown_photo, read_photos, date_field, euros, insert, integer, invoice_balance, invoice_pdf_bytes, money, pdf_response, read_upload, save_document, submit_proof, task, text_field, choice
 
 router = APIRouter()
 
@@ -294,7 +294,8 @@ def tenant_document(document_id:int,download:int=0,user=Depends(current_user)):
         own_proof=conn.execute('SELECT i.contract_id FROM payment_proofs p JOIN invoices i ON i.id=p.invoice_id JOIN contract_people c ON c.contract_id=i.contract_id JOIN portal_accounts a ON a.tenant_id=c.tenant_id AND a.company_id=c.company_id WHERE p.document_id=? AND a.user_id=? AND a.enabled=1',(document_id,user['id'])).fetchone()
         if not shared and not own_proof:
             raise HTTPException(404,'Document not found.')
-        audit(conn,user['id'],doc['company_id'],'downloaded' if download else 'viewed','document',document_id,{})
+        if download or not shown_photo(doc):   # a repair photo shows as a picture on the repair
+            audit(conn,user['id'],doc['company_id'],'downloaded' if download else 'viewed','document',document_id,{})
         filename=doc['file_key']
         mime,name=doc['mime'],doc['name']
     return FileResponse(db.DATA_DIR/'uploads'/filename,media_type=mime,filename=name,content_disposition_type='attachment' if download else 'inline')
@@ -359,6 +360,27 @@ def tenant_repair_followup(repair_id:int,data:dict,user=Depends(current_user)):
         notify_staff(conn,r['company_id'],'Repair follow-up',message[:150],'repairs',contract_id=r['contract_id'])
         audit(conn,user['id'],r['company_id'],'follow_up','repair',repair_id,{'message':message})
     return {'ok':True}
+
+
+@router.post('/api/tenant/repairs/{repair_id}/photos')
+async def tenant_repair_photos(repair_id:int,photos:list[UploadFile]|None=File(None),user=Depends(current_user)):
+    """The tenant adds photos to a repair that is still open, for example when the team asked for one."""
+    with connect() as conn:
+        tenant_record(conn,user,'repairs',repair_id)
+    uploads=await read_photos(photos)
+    with transaction() as conn:
+        r=tenant_record(conn,user,'repairs',repair_id)
+        if r['status'] in ('done','closed','cancelled','declined') or r['review']=='declined':
+            raise HTTPException(409,'This repair is closed. Send a message to reopen it first.')
+        for upload in uploads:
+            pid=save_document(conn,r['company_id'],r['contract_id'],user['id'],'Repair evidence',upload)
+            share_document(conn,r['company_id'],r['contract_id'],pid,user['id'])
+            insert(conn,'repair_updates',{'company_id':r['company_id'],'repair_id':repair_id,'user_id':user['id'],'message':'Photo from the tenant','document_id':pid,'tenant_visible':1,'created_at':now()})
+        if r['status']=='waiting tenant':   # the photo we asked for: the repair goes on
+            conn.execute("UPDATE repairs SET status='in progress' WHERE id=?",(repair_id,))
+        notify_staff(conn,r['company_id'],'New photos for a repair',f'{len(uploads)} photo(s): {r["title"]}','repairs',contract_id=r['contract_id'])
+        audit(conn,user['id'],r['company_id'],'photos_added','repair',repair_id,{'count':len(uploads)})
+    return {'added':len(uploads)}
 
 
 @router.post('/api/tenant/messages')

@@ -37,3 +37,5 @@
 .rp-own{margin:0 0 12px}.rp-own p{margin:0;font-size:13px;color:var(--ink-2,#2c453a)}
 .rp-appeal{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .rp-appeal>span{font-size:13px;color:var(--muted)}
+
+.rp-photos{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.rp-photos img{display:block;width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid #cfe6d8}

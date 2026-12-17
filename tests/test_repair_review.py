@@ -1,5 +1,6 @@
 """A tenant's repair report is a request: nothing starts (deadlines, contractor, status changes) until staff approve it;
 a declined request is closed with the reason the tenant sees, and goes back for review if the tenant reopens it."""
+import base64
 import contextlib
 import io
 import tempfile
@@ -14,6 +15,7 @@ from app.main import app
 from manage import demo
 
 PASSWORD = 'KreinDemo!2026'
+PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')
 
 
 class RepairReviewTests(unittest.TestCase):
@@ -168,6 +170,69 @@ class RepairReviewTests(unittest.TestCase):
         self.assertEqual(self.repair(rid)['status'], 'planned')
         self.manager.post(f"/api/work-orders/{job.json()['id']}/cancel", json={'reason': 'Other contractor'})
         self.assertEqual(self.repair(rid)['status'], 'triaged')
+
+
+    def photos(self, n):
+        return [('photos', (f'damage{i}.png', PNG, 'image/png')) for i in range(n)]
+
+    def notes_for_tenant(self):
+        with db.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM notifications n JOIN portal_accounts a ON a.user_id=n.user_id WHERE n.title='Repair update'").fetchone()[0]
+
+    def test_staff_add_photos_of_the_damage(self):
+        """Several photos at once; the tenant sees them and gets one message, not one per photo. Only photos, at most 5."""
+        rid = self.report('Crack in the wall')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        before = self.notes_for_tenant()
+        r = self.manager.post(f'/api/repairs/{rid}/photos', files=self.photos(3), data={'tenant_visible': '1'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()['added'], 3)
+        self.assertEqual(self.notes_for_tenant(), before + 1)
+        seen = self.tenant.get('/api/tenant/data').json()
+        mine = [u for u in seen['repair_updates'] if u['repair_id'] == rid and u['message'] == 'Photo of the damage']
+        self.assertEqual(len(mine), 3)
+        shared = {d['id'] for d in seen['documents']}
+        self.assertTrue(all(u['document_id'] in shared for u in mine))
+        self.assertEqual(self.tenant.get(f'/api/tenant/documents/{mine[0]["document_id"]}/file').status_code, 200)
+        # only for the team: the tenant does not see them and gets no message
+        self.manager.post(f'/api/repairs/{rid}/photos', files=self.photos(1))
+        self.assertEqual(self.notes_for_tenant(), before + 1)
+        self.assertEqual(len([u for u in self.tenant.get('/api/tenant/data').json()['repair_updates'] if u['repair_id'] == rid and u['message'] == 'Photo of the damage']), 3)
+        self.assertEqual(self.manager.post(f'/api/repairs/{rid}/photos', files=self.photos(6)).status_code, 422)
+        self.assertEqual(self.manager.post(f'/api/repairs/{rid}/photos', files=[('photos', ('a.pdf', b'%PDF-1.4 x', 'application/pdf'))]).status_code, 422)
+        self.assertEqual(self.tenant.post(f'/api/repairs/{rid}/photos', files=self.photos(1)).status_code, 403)
+
+    def test_tenant_adds_photos_later(self):
+        """The tenant sends the photo we asked for: it is on the repair, staff get a message, and the repair goes on."""
+        rid = self.report('Window does not close')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        self.manager.post(f'/api/repairs/{rid}/status', json={'status': 'waiting tenant', 'tenant_message': 'Can you send a photo of the hinge?'})
+        r = self.tenant.post(f'/api/tenant/repairs/{rid}/photos', files=self.photos(2))
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.repair(rid)['status'], 'in progress')
+        with db.connect() as conn:
+            rows = conn.execute("SELECT document_id FROM repair_updates WHERE repair_id=? AND message='Photo from the tenant'", (rid,)).fetchall()
+            staff_note = conn.execute("SELECT COUNT(*) FROM notifications WHERE title='New photos for a repair'").fetchone()[0]
+        self.assertEqual(len(rows), 2)
+        self.assertGreater(staff_note, 0)
+        self.assertEqual(self.manager.get(f'/api/documents/{rows[0][0]}/file').status_code, 200)
+        # a finished repair takes no new photos; another tenant's repair is not reachable
+        with db.connect() as conn:
+            conn.execute("UPDATE repairs SET status='closed' WHERE id=?", (rid,)); conn.commit()
+        self.assertEqual(self.tenant.post(f'/api/tenant/repairs/{rid}/photos', files=self.photos(1)).status_code, 409)
+        self.assertEqual(self.tenant.post('/api/tenant/repairs/999999/photos', files=self.photos(1)).status_code, 404)
+
+    def test_viewing_a_repair_photo_is_not_logged_each_time(self):
+        rid = self.report('Mould')
+        self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
+        self.manager.post(f'/api/repairs/{rid}/photos', files=self.photos(1), data={'tenant_visible': '1'})
+        with db.connect() as conn:
+            doc = conn.execute("SELECT document_id FROM repair_updates WHERE repair_id=? AND document_id IS NOT NULL", (rid,)).fetchone()[0]
+            count = lambda: conn.execute("SELECT COUNT(*) FROM audit WHERE entity='document' AND entity_id=? AND action IN ('viewed','downloaded')", (doc,)).fetchone()[0]
+            self.manager.get(f'/api/documents/{doc}/file'); self.tenant.get(f'/api/tenant/documents/{doc}/file')
+            self.assertEqual(count(), 0)
+            self.manager.get(f'/api/documents/{doc}/file?download=1')
+            self.assertEqual(count(), 1)
 
 
 if __name__ == '__main__':

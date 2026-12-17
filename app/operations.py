@@ -9,7 +9,7 @@ from . import db, sla, trades
 from .db import audit, connect, now, transaction
 from .security import authorize, current_user, linked, record
 from .portal_access import contractor_job, notify, notify_staff, notify_tenant, share_document
-from .main import choice, date_field, euros, insert, integer, invoice_balance, money, pdf_response, read_upload, save_document, task, text_field
+from .main import read_photos, choice, date_field, euros, insert, integer, invoice_balance, money, pdf_response, read_upload, save_document, task, text_field
 
 router=APIRouter()
 OPS=('manager','property')
@@ -243,6 +243,26 @@ async def repair_evidence(repair_id:int,file:UploadFile=File(...),kind:str=Form(
         doc_id=save_document(conn,r['company_id'],r['contract_id'],user['id'],'Repair completion' if kind=='Repair completion' else 'Repair evidence',upload)
         audit(conn,user['id'],r['company_id'],'uploaded','repair_evidence',repair_id,{'document_id':doc_id})
     return {'document_id':doc_id}
+
+
+@router.post('/api/repairs/{repair_id}/photos')
+async def repair_photos(repair_id:int,photos:list[UploadFile]|None=File(None),tenant_visible:str=Form(''),user=Depends(current_user)):
+    """Photos of the damage, several at once. The tenant gets one notification when they may see them."""
+    with connect() as conn:
+        record(conn,'repairs',repair_id,user,OPS+('landlord',))
+    uploads=await read_photos(photos)
+    visible=tenant_visible.lower() in ('1','true','on','yes')
+    with transaction() as conn:
+        r=record(conn,'repairs',repair_id,user,OPS+('landlord',))
+        for upload in uploads:
+            doc_id=save_document(conn,r['company_id'],r['contract_id'],user['id'],'Repair evidence',upload)
+            if visible:
+                share_document(conn,r['company_id'],r['contract_id'],doc_id,user['id'])
+            insert(conn,'repair_updates',{'company_id':r['company_id'],'repair_id':repair_id,'user_id':user['id'],'message':'Photo of the damage','document_id':doc_id,'tenant_visible':int(visible),'created_at':now()})
+        if visible:
+            notify_tenant(conn,r['contract_id'],'Repair update',r['title'],'repairs')
+        audit(conn,user['id'],r['company_id'],'photos_added','repair',repair_id,{'count':len(uploads),'tenant_visible':visible})
+    return {'added':len(uploads)}
 
 
 @router.post('/api/repairs/{repair_id}/update')

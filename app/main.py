@@ -98,7 +98,7 @@ class BodyLimit:
             return await self.inner(scope, receive, send)
         limit = self.limit
         path = scope.get('path', '')
-        if path == '/api/tenant/repairs' or (path.startswith('/api/tenant/requests/') and path.endswith('/video')):
+        if path == '/api/tenant/repairs' or (path.startswith('/api/tenant/requests/') and path.endswith('/video')) or (path.startswith(('/api/repairs/', '/api/tenant/repairs/')) and path.endswith('/photos')):
             limit = video_limit() + (MAX_REPAIR_PHOTOS * 10 + 2) * 1024 * 1024   # a tenant's video and up to MAX_REPAIR_PHOTOS photos
         length = dict(scope.get('headers') or []).get(b'content-length')
         if length is not None and (not length.isdigit() or int(length) > limit):
@@ -1306,10 +1306,28 @@ def get_document(document_id: int, download: int = 0, user=Depends(current_user)
             raise HTTPException(404, 'Record not found.')   # an inspector only opens files of the properties assigned to him
         if not doc['file_key']:
             raise HTTPException(404, 'This file was removed.')
-    if download or doc['kind'] != 'Home photo':   # the photos of a home show on its page every time it opens
+    if download or not shown_photo(doc):   # the photos of a home and of a repair show as pictures every time the page opens
         with transaction() as conn:
             audit(conn, user['id'], doc['company_id'], 'downloaded' if download else 'viewed', 'document', document_id, {})
     return FileResponse(db.DATA_DIR / 'uploads' / doc['file_key'], media_type=doc['mime'], filename=doc['name'], content_disposition_type='attachment' if download else 'inline')
+
+
+def shown_photo(doc):
+    """A photo the screens show as a picture: viewing it is not written to the audit log each time (a download still is)."""
+    return doc['kind'] == 'Home photo' or (doc['kind'] in ('Repair evidence', 'Repair completion') and str(doc['mime']).startswith('image/'))
+
+
+async def read_photos(files):
+    """Up to MAX_REPAIR_PHOTOS photos (JPEG, PNG or WebP) for a repair."""
+    chosen = [f for f in (files or []) if f and f.filename]
+    if not chosen:
+        raise HTTPException(422, 'Choose at least one photo.')
+    if len(chosen) > MAX_REPAIR_PHOTOS:
+        raise HTTPException(422, f'Add at most {MAX_REPAIR_PHOTOS} photos at a time.')
+    uploads = [await read_upload(f) for f in chosen]
+    if any(not u[1].startswith('image/') for u in uploads):
+        raise HTTPException(422, 'Only photos (JPEG, PNG or WebP) can be added here. Add a PDF as a note.')
+    return uploads
 
 
 DOCUMENT_LINKS = (('properties', 'energy_label_doc_id'), ('property_responsibilities', 'document_id'))

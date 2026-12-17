@@ -27,3 +27,5 @@ main.rb-page{max-width:none}
 @media(max-width:700px){.rb .status-board{grid-template-columns:1fr}}
 .rb .rb-col{padding:12px 10px}.rb .rb-card{padding:13px 12px}.rb .rb-card .button.small{padding-left:9px;padding-right:9px}
 .rb-facts select{min-height:34px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:#fff;font:inherit}
+
+.rb-photos{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.rb-photos img{display:block;width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
