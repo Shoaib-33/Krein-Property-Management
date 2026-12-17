@@ -107,5 +107,17 @@ class ContractorAgreementTests(unittest.TestCase):
             self.assertEqual(self.manager.post('/api/contractor-agreements', json={'contractor_id': cid, **RATES}).status_code, 422)
 
 
+    def test_job_shows_address_and_room(self):
+        """The contractor sees where the work is: the street address and the room (the home's name when it says more)."""
+        with db.transaction() as conn:
+            pid = conn.execute('SELECT ct.property_id FROM work_orders w JOIN repairs r ON r.id=w.repair_id JOIN contracts ct ON ct.id=r.contract_id WHERE w.contractor_id=? LIMIT 1', (self.contractor_id,)).fetchone()[0]
+            conn.execute("UPDATE properties SET address='Edisonstraat 108', name='K2', postcode='6533 AB' WHERE id=?", (pid,))
+        job = self.contractor.get('/api/contractor/data').json()['jobs'][0]
+        self.assertEqual((job['address'], job['room'], job['postcode']), ('Edisonstraat 108', 'K2', '6533 AB'))
+        self.assertNotIn('property_name', job)
+        with db.transaction() as conn:
+            conn.execute("UPDATE properties SET name='Edisonstraat 108' WHERE id=?", (pid,))
+        self.assertEqual(self.contractor.get('/api/contractor/data').json()['jobs'][0]['room'], '')
+
 if __name__ == '__main__':
     unittest.main()
