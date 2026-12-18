@@ -517,7 +517,8 @@ def close_work_order(job_id:int,data:dict,user=Depends(current_user)):
             raise HTTPException(422,'Confirm the work was checked.')
         r=dict(conn.execute('SELECT * FROM repairs WHERE id=?',(w['repair_id'],)).fetchone())
         conn.execute('UPDATE work_orders SET status="closed" WHERE id=?',(job_id,))
-        conn.execute('UPDATE repairs SET status="done",completion_note=?,completion_document_id=?,completed_at=? WHERE id=?',(note,w['completion_document_id'],now(),r['id']))
+        firm=conn.execute('SELECT name FROM contractors WHERE id=?',(w['contractor_id'],)).fetchone()   # who did the work, for the maintenance history
+        conn.execute('UPDATE repairs SET status="done",completion_note=?,completion_document_id=?,completed_at=?,completed_by=? WHERE id=?',(note,w['completion_document_id'],w['completed_at'] or now(),firm['name'] if firm else '',r['id']))
         share_document(conn,w['company_id'],r['contract_id'],w['completion_document_id'],user['id'])
         insert(conn,'repair_updates',{'company_id':w['company_id'],'repair_id':r['id'],'user_id':user['id'],'message':'Work checked and completed. '+note,'document_id':w['completion_document_id'],'tenant_visible':1,'created_at':now()})
         notify_tenant(conn,r['contract_id'],'Your repair is complete',r['title'],'repairs')

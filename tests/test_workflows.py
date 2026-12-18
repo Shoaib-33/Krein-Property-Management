@@ -557,6 +557,46 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(upload.status_code,200,upload.text)
         self.assertEqual(self.post(f'/api/repairs/{r["id"]}/status',{'status':'done','document_id':upload.json()['id'],'note':'Repair completed and documented'}).status_code,200)
 
+    def test_closed_repair_keeps_who_when_and_all_photos(self):
+        # Ralph: a closed repair keeps how it was solved, photos of the finished work, who did it and the day it was finished
+        tenant=TestClient(app)
+        login=tenant.post('/api/login',headers={'X-Krein-Portal':'tenant'},json={'email':'tenant@krein.local','password':'KreinDemo!2026'})
+        self.assertEqual(login.status_code,200,login.text)
+        tenant.headers.update({'X-Krein-Portal':'tenant','X-CSRF-Token':login.json()['csrf']})
+        mine={c['id'] for c in tenant.get('/api/tenant/data').json()['contracts']}
+        r=next(x for x in self.data['repairs'] if x['contract_id'] in mine and x['status'] not in ('done','closed') and x.get('review')!='pending')
+        ids=[]
+        for n in range(3):
+            up=self.client.post(f'/api/repairs/{r["id"]}/evidence',data={'kind':'Repair completion'},files={'file':(f'done{n}.pdf',b'%PDF-1.4\nFinished work '+bytes([48+n]),'application/pdf')})
+            self.assertEqual(up.status_code,200,up.text)
+            ids.append(up.json()['document_id'])
+        body={'status':'done','note':'New tap fitted','document_id':ids[0],'extra_document_ids':ids[1:],'completed_by':'Loodgieter De Vries'}
+        future=(date.today()+timedelta(days=1)).isoformat()
+        self.assertEqual(self.post(f'/api/repairs/{r["id"]}/status',{**body,'finished_on':future}).status_code,422)
+        self.assertEqual(self.post(f'/api/repairs/{r["id"]}/status',{**body,'finished_on':'2000-01-01'}).status_code,422)
+        day=max(str(r['reported_on'])[:10],(date.today()-timedelta(days=2)).isoformat())
+        result=self.post(f'/api/repairs/{r["id"]}/status',{**body,'finished_on':day})
+        self.assertEqual(result.status_code,200,result.text)
+        data=self.client.get('/api/data?company_id=1').json()
+        done=next(x for x in data['repairs'] if x['id']==r['id'])
+        self.assertEqual(done['completed_by'],'Loodgieter De Vries')
+        self.assertEqual(done['completed_at'][:10],day)
+        self.assertEqual(done['completion_document_id'],ids[0])
+        photos={u['document_id'] for u in data['repair_updates'] if u['repair_id']==r['id'] and u['message']=='Photo of the finished work'}
+        self.assertEqual(photos,set(ids[1:]))
+        seen=tenant.get('/api/tenant/data').json()
+        card=next(x for x in seen['repairs'] if x['id']==r['id'])
+        self.assertNotIn('completed_by',card)   # the tenant does not see who did the work
+        self.assertTrue(set(ids)<={d['id'] for d in seen['documents']})   # but does see every photo of the finished work
+        for i in ids:
+            self.assertEqual(tenant.get(f'/api/tenant/documents/{i}/file').status_code,200)
+        reopened=self.post(f'/api/repairs/{r["id"]}/status',{'status':'reopened'})
+        self.assertEqual(reopened.status_code,200,reopened.text)
+        again=next(x for x in self.client.get('/api/data?company_id=1').json()['repairs'] if x['id']==r['id'])
+        self.assertEqual(again['completed_by'],'')
+        self.assertIsNone(again['completed_at'])
+        tenant.close()
+
     def test_pdf_and_audit_verification(self):
         inv=self.data['invoices'][0]
         response=self.client.get(f'/api/invoices/{inv["id"]}/pdf')

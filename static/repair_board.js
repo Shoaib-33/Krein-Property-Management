@@ -176,7 +176,9 @@
     const col = COLS.find(c => c[0] === colOf(r));
     const facts = `<div class="rb-facts"><p><strong>Step:</strong> ${canMove() && col && r.status !== 'requested' ? `<select data-rb-step="${id}" aria-label="Step">${COLS.map(c => `<option value="${c[0]}"${c === col ? ' selected' : ''}>${e(c[1])}</option>`).join('')}</select>` : `<span>${e(col ? col[1] : r.status)}</span>`}</p>${visit(r) ? `<p><strong>Appointment:</strong> <span>${e(when(visit(r)))}</span></p>` : ''}${who(r) ? `<p><strong>Who:</strong> <span>${e(who(r))}</span></p>` : ''}
       ${other.length ? `<p><strong>Files:</strong> ${other.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${e(d.name)}</a>`).join(' · ')}</p>` : ''}
-      ${r.completion_note ? `<p><strong>What was done:</strong> ${e(r.completion_note)}</p>` : ''}</div>`;
+      ${r.completion_note ? `<p><strong>What was done:</strong> ${e(r.completion_note)}</p>` : ''}
+      ${['done', 'closed'].includes(r.status) && r.completed_at ? `<p><strong>Finished on:</strong> <span>${e(day(r.completed_at))}</span></p>` : ''}
+      ${['done', 'closed'].includes(r.status) && r.completed_by ? `<p><strong>Who did the work:</strong> <span>${e(r.completed_by)}</span></p>` : ''}</div>`;
     foot.insertAdjacentHTML('beforebegin', facts);
     if (pics.length) body.querySelector('.modal-note')?.insertAdjacentHTML('afterend', `<div class="rb-photos">${pics.map(d => `<a href="/api/documents/${d.id}/file" target="_blank" rel="noopener" title="${e(d.name)}"><img src="/api/documents/${d.id}/file" alt="${e(kreinT('Photo'))}" loading="lazy"></a>`).join('')}</div>`);
     if (foot.parentElement.querySelector('[data-rb-step]')) foot.querySelector('[data-action="repair-status"]')?.remove();   // the step list does this

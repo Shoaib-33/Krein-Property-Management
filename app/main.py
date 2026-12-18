@@ -1603,12 +1603,26 @@ def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
         row = record(conn, 'repairs', repair_id, user, OPERATIONS + ('landlord',))
         if row['review'] == 'pending':
             raise HTTPException(409, 'Approve or decline this repair request first.')
-        doc_id, note = None, None
+        doc_id, note, extra, done_by, finished = None, None, [], '', None
         if status in ('done', 'closed'):
             doc_id = integer(data, 'document_id')
             linked(conn, 'documents', doc_id, row['company_id'])
             note = text_field(data, 'note')
-        conn.execute('UPDATE repairs SET status=?,completion_note=?,completion_document_id=?,completed_at=? WHERE id=?', (status, note, doc_id, now() if doc_id else None, repair_id))
+            # the maintenance history: more photos of the finished work, who did it and the day it was finished
+            extra = list(dict.fromkeys(int(x) for x in (data.get('extra_document_ids') or []) if str(x).isdigit() and int(x) != doc_id))
+            if len(extra) > 9:
+                raise HTTPException(422, 'Add at most 10 files of the finished work.')
+            done_by = str(data.get('completed_by') or '').strip()[:120]
+            finished = now()
+            if data.get('finished_on'):
+                day_done = date_field(data, 'finished_on')
+                if day_done > local_today().isoformat():
+                    raise HTTPException(422, 'The day the repair was finished cannot be in the future.')
+                if day_done < str(row['reported_on'])[:10]:
+                    raise HTTPException(422, 'The day the repair was finished cannot be before it was reported.')
+                if day_done != local_today().isoformat():
+                    finished = day_done + 'T12:00:00+00:00'
+        conn.execute('UPDATE repairs SET status=?,completion_note=?,completion_document_id=?,completed_at=?,completed_by=? WHERE id=?', (status, note, doc_id, finished if doc_id else None, done_by, repair_id))
         appointment = None
         if 'appointment_at' in data:   # the repair board: the appointment made with the tenant or contractor (empty clears it)
             appointment = str(data.get('appointment_at') or '').strip()[:16]
@@ -1620,7 +1634,7 @@ def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
             conn.execute('UPDATE repairs SET assigned_to=? WHERE id=?', (str(data.get('assigned_to') or '').strip()[:120], repair_id))
         if status != 'received':
             sla.mark_responded(conn, repair_id)
-        audit(conn, user['id'], row['company_id'], 'status_changed', 'repair', repair_id, {'from': row['status'], 'to': status, 'note': note})
+        audit(conn, user['id'], row['company_id'], 'status_changed', 'repair', repair_id, {'from': row['status'], 'to': status, 'note': note, **({'completed_by': done_by, 'completed_at': finished, 'files': 1 + len(extra)} if doc_id else {})})
         from .portal_access import notify_tenant, share_document
         insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Status: ' + REPAIR_WORDS.get(status, status) + ('. Appointment ' + appointment.replace('T', ' ') if appointment else '') + ('. ' + note if note else ''), 'document_id': doc_id, 'tenant_visible': 1, 'created_at': now()})
         if doc_id:
@@ -1628,6 +1642,12 @@ def repair_status(repair_id: int, data: dict, user=Depends(current_user)):
             if document['contract_id'] and document['contract_id'] != row['contract_id']:
                 raise HTTPException(422, 'Completion evidence belongs to another tenancy.')
             share_document(conn, row['company_id'], row['contract_id'], doc_id, user['id'])
+        for extra_id in extra:   # the other photos or reports of the finished work: the tenant sees them on the repair too
+            document = linked(conn, 'documents', extra_id, row['company_id'])
+            if document['contract_id'] and document['contract_id'] != row['contract_id']:
+                raise HTTPException(422, 'Completion evidence belongs to another tenancy.')
+            share_document(conn, row['company_id'], row['contract_id'], extra_id, user['id'])
+            insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': 'Photo of the finished work', 'document_id': extra_id, 'tenant_visible': 1, 'created_at': now()})
         if question:
             insert(conn, 'repair_updates', {'company_id': row['company_id'], 'repair_id': repair_id, 'user_id': user['id'], 'message': question, 'tenant_visible': 1, 'created_at': now()})
         notify_tenant(conn, row['contract_id'], 'Repair status updated', row['title'] + ': ' + (question or REPAIR_WORDS.get(status, status)), 'repairs')

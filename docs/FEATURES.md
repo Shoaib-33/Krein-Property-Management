@@ -74,6 +74,8 @@ Staff can invite a tenant using **Settings → Tenant access**. On activation, t
 
 Staff can register contractors in **Contractors** and attach a signed data-processing agreement. An assigned work order gives the contractor only that job, its location, the relevant tenant contact and the work scope. Contractors can schedule visits, send quotes and upload completion evidence or invoices. A manager reviews quotes and completion evidence; contractor uploads never close a repair by themselves.
 
+Closing a repair keeps the maintenance history of the home: what was done, up to 5 photos or reports of the finished work, who did the work (a contractor, the caretaker, the tenant ...) and the day it was finished, which may be earlier than today but not before the report. The tenant sees the report and the photos, not who did the work. A contractor's work order that is checked and closed fills in the contractor and the day they finished.
+
 ### Portfolio import, manual contract signing and rent indexation
 
 In **Tenants & contracts**, use **Import portfolio CSV** to download the example template, preview up to 1,000 rows, then confirm the all-or-nothing import. Rows can add properties, tenants, or tenancies with their rent and deposit. Imports match existing property names and tenant email addresses and do not overwrite existing records. Use ISO dates (`YYYY-MM-DD`) and keep one tenant/property tenancy per row.

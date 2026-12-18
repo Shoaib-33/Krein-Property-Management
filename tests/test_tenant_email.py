@@ -25,7 +25,7 @@ class TenantEmailTests(unittest.TestCase):
             demo()
         tenant_email._sent.clear()
         self.delay = tenant_email.DELAY_SECONDS
-        tenant_email.DELAY_SECONDS = 0
+        tenant_email.DELAY_SECONDS = 0.5   # 0 races the transaction that saves the notice: the email would check before it is saved
         self.env = mock.patch.dict(os.environ, {'KREIN_TENANT_URL': 'https://portaal.example.nl'})
         self.env.start()
         with db.connect() as conn:
@@ -44,10 +44,9 @@ class TenantEmailTests(unittest.TestCase):
              mock.patch.object(email_delivery, 'send_plain', side_effect=lambda to, subject, body: sent.append((to, subject, body))):
             with db.transaction() as conn:
                 notify(conn, 1, users, title, 'details', 'messages')
-            for _ in range(40):
-                if any(t.name == 'tenant-email' for t in __import__('threading').enumerate()):
-                    time.sleep(0.05)
-            time.sleep(0.2)
+            for t in __import__('threading').enumerate():   # wait for the email to go out while send_plain is still replaced
+                if t.name == 'tenant-email':
+                    t.join(10)
         return sent
 
     def test_a_reply_reaches_the_tenant_by_email_with_only_a_link(self):
