@@ -57,7 +57,23 @@ def notify_staff(conn, company_id, title, body, target, contract_id=None, proper
     notify(conn, company_id, ids + landlords_for(conn, company_id, contract_id, property_id), title, body, target)
 
 
-PRIVATE_KINDS = ('payment proof', 'supplier invoice', 'deposit evidence', 'contractor agreement')
+PRIVATE_KINDS = ('payment proof', 'supplier invoice', 'deposit evidence', 'contractor agreement', 'tenant id & income')
+
+# ID copies, passports, payslips and employer statements of a tenant or guarantor: only admins and managers open or see
+# them; never shared with tenants or owners (it is in PRIVATE_KINDS), never in another role's lists
+ID_KIND = 'Tenant ID & income'
+ID_ROLES = ('admin', 'manager')
+
+
+def is_id_paper(doc):
+    """doc: a document row or dict, or the kind itself."""
+    kind = doc if isinstance(doc, str) else doc['kind']
+    return str(kind or '').strip().casefold() == ID_KIND.casefold()
+
+
+def hide_id_papers(docs, role):
+    """The documents a role may see in a list: ID and income papers only for admins and managers."""
+    return docs if role in ID_ROLES else [d for d in docs if not is_id_paper(d)]
 
 
 def share_document(conn, company_id, contract_id, document_id, user_id):

@@ -662,6 +662,9 @@ def all_data(company_id: int, user=Depends(current_user)):
             for p in result.get('properties', []):
                 for k in ('note', 'note_updated_at', 'note_updated_by'):
                     p.pop(k, None)
+    from .portal_access import hide_id_papers
+    if 'documents' in result:   # ID and income papers: admins and managers only (a landlord is built as a manager above)
+        result['documents'] = hide_id_papers(result['documents'], 'landlord' if landlord else role)
     db.audit_view(user['id'], company_id, 'workspace', company_id, {'role': 'landlord' if landlord else role})
     return result
 
@@ -1275,7 +1278,10 @@ def save_document(conn, company, contract_id, user_id, kind, upload):
 async def upload_document(company_id: int = Form(...), kind: str = Form('General'), contract_id: str = Form(''), property_id: str = Form(''), folder_id: str = Form(''), file: UploadFile = File(...), user=Depends(current_user)):
     # Authorize before reading the attachment body into memory.
     with connect() as conn:
-        authorize(conn, user, company_id, ('property', 'finance', 'manager', 'landlord'))
+        role = authorize(conn, user, company_id, ('property', 'finance', 'manager', 'landlord'))
+        from .portal_access import ID_ROLES, is_id_paper
+        if is_id_paper(kind) and role not in ID_ROLES:
+            raise HTTPException(403, 'ID and income papers are only for admins and managers.')
         cid = integer({'contract_id': contract_id}, 'contract_id') if contract_id else None
         if cid:
             contract = linked(conn, 'contracts', cid, company_id)
@@ -1301,6 +1307,9 @@ def get_document(document_id: int, download: int = 0, user=Depends(current_user)
     with connect() as conn:
         doc = record(conn, 'documents', document_id, user, ('inspector','property','finance','manager','landlord'))
         role = authorize(conn, user, doc['company_id'], ('inspector','property','finance','manager','landlord'))
+        from .portal_access import ID_ROLES, is_id_paper
+        if is_id_paper(doc) and role not in ID_ROLES:
+            raise HTTPException(403, 'ID and income papers are only for admins and managers.')
         if role == 'property' and doc['kind'] in ('payment proof','supplier invoice','deposit evidence'):
             raise HTTPException(403, 'Financial document access is restricted.')
         if role == 'inspector' and doc['kind'] in ('payment proof','supplier invoice','deposit evidence','Contractor agreement'):
@@ -1371,7 +1380,7 @@ def delete_document(document_id: int, user=Depends(current_user)):
 def share_document_with_tenant(document_id: int, data: dict, user=Depends(current_user)):
     with transaction() as conn:
         doc = record(conn, 'documents', document_id, user, ('property', 'manager', 'landlord'))
-        if doc['kind'] in ('payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'):
+        if doc['kind'] in ('payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement') or doc['kind'].strip().casefold() == 'tenant id & income':
             raise HTTPException(422, 'This document category cannot be shared with tenants.')
         contract_id = integer(data, 'contract_id')
         contract = linked(conn, 'contracts', contract_id, doc['company_id'])

@@ -17,8 +17,9 @@
     ['deeds', 'Deeds & insurance', 'shield', ['Transfer deed', 'Deed of division', 'Insurance policy']],
     ['legal', 'Permits & legal', 'shield', ['Legal notice', 'Permit']],
     ['general', 'General', 'folder', ['General', 'Owner upload', 'Home photo']],
+    ['private', 'ID & income (private)', 'shield', ['Tenant ID & income']],   // admins and managers only (app/portal_access.py)
   ];
-  const LABEL = {Contract: 'Rental agreement', 'Lease draft': 'Lease draft (to sign)', 'Rent increase': 'Rent increase letter', 'supplier invoice': 'Invoice', 'payment proof': 'Payment proof', 'deposit evidence': 'Deposit evidence',
+  const LABEL = {'Tenant ID & income': 'ID or income paper (private)', Contract: 'Rental agreement', 'Lease draft': 'Lease draft (to sign)', 'Rent increase': 'Rent increase letter', 'supplier invoice': 'Invoice', 'payment proof': 'Payment proof', 'deposit evidence': 'Deposit evidence',
     'Settlement letter': 'Year-end settlement', Valuation: 'Valuation / WOZ / points', 'Owner statement': 'Owner statement', 'Inspection report': 'Inspection report',
     'Maintenance report': 'Maintenance report', Quote: 'Quote', 'Contractor agreement': 'Contractor agreement', 'Energy label': 'Energy label', 'Sustainability report': 'Sustainability report',
     VvE: 'VvE document', 'Transfer deed': 'Transfer deed', 'Deed of division': 'Deed of division', 'Insurance policy': 'Insurance policy', 'Legal notice': 'Legal letter', Permit: 'Permit', General: 'General document', 'Owner upload': 'From the owner', 'Home photo': 'Photo of the home', Huurcommissie: 'Huurcommissie letter'};
@@ -29,6 +30,7 @@
 
   // the type a file name points to; the first rule that matches wins (Dutch and English words)
   const RULES = [
+    [/paspoort|passport|\bpass\b|legitimatie|identiteit|\bid\b|id.?kaart|rijbewijs|verblijfsvergunning|loonstro|payslip|salarisstrook|werkgeversverklaring|employer.?statement|inkomensverklaring|jaaropgave|persoonsgegevens/, 'Tenant ID & income'],
     [/huurcommissie|verweerschrift|uitspraak|zitting/, 'Huurcommissie'],
     [/energie.?label|energy.?label|\bepa\b|energieprestatie/, 'Energy label'],
     [/duurzaam|sustainab|isolatie|insulation|zonnepane|solar|warmtepomp|heat.?pump/, 'Sustainability report'],
@@ -60,7 +62,7 @@
       const form = document.querySelector('#modal[open] form'), sel = form && form.querySelector('select[name="kind"]'), file = form && form.querySelector('input[type="file"][name="file"]');
       if (!sel || !file) { if (++n > 20) clearInterval(t); return; }
       clearInterval(t);
-      const ok = k => (!allowed || allowed.includes(k)) && (canMoney() || !MONEY.includes(k));
+      const ok = k => (!allowed || allowed.includes(k)) && (canMoney() || !MONEY.includes(k)) && (k !== 'Tenant ID & income' || ['admin', 'manager'].includes(company().role));
       sel.innerHTML = CATS.map(([, name, , kinds]) => { const list = kinds.filter(ok); return list.length ? `<optgroup label="${e(name)}">${list.map(k => `<option value="${e(k)}"${k === (pick || 'General') ? ' selected' : ''}>${e(label(k))}</option>`).join('')}</optgroup>` : ''; }).join('');
       let touched = false;
       sel.__ok = ok;   // which types this form allows (also for the type of each file when several are chosen)
@@ -162,10 +164,10 @@
       return [nameCell(d), catCell(d),
         h ? `<button type="button" class="link-button" data-docs-home="${h.id}">${e(h.address || h.name)}</button>${t && t.name ? `<small>${e(t.name)}</small>` : ''}` : t && t.name ? e(t.name) : '<span class="muted">Company</span>',
         `${dateLabel(d.created_at)}<small>${(d.size || 0) >= 1048576 ? ((d.size || 0) / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round((d.size || 0) / 1024)) + ' KB'}</small>`,
-        `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${removeBtn(d)}</div>`];
+        `<div class="actions">${fileBtns(d)}${!['payment proof', 'supplier invoice', 'deposit evidence', 'Contractor agreement', 'Tenant ID & income'].includes(d.kind) ? actionBtn(d.shared_count ? 'Manage access' : 'Share', 'document-access', d.id) : ''}${removeBtn(d)}</div>`];
     };
     return H + `<section class="panel docs-panel">${window.kreinDocs.list('all', docs, ['Document', 'Category', 'Home / tenant', 'Added', ''], cols, 'Upload rental agreements, invoices, energy labels, VvE papers and more.')}
-      <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 25 MB each. Do not upload identity documents or citizen service numbers.</p></section>`;
+      <p class="docs-foot">PDF, JPEG, PNG or WebP · at most 25 MB each. ID copies and payslips: choose the type "ID or income paper (private)". Only admins and managers can open those.</p></section>`;
   }
   const baseRender = renderPage;
   renderPage = () => state.page === 'documents' ? page() : baseRender();

@@ -530,7 +530,7 @@ window.kreinCases = (() => {
           else await api(`/api/properties/${p.id}/documents`, {method: 'POST', body: fd});
           reload();
         },
-        {intro: 'Choose one or more files: the type is suggested from each file name. The document stays with this home, also when the tenant changes. Do not upload identity documents or citizen service numbers.', submit: 'Upload', success: 'Document uploaded.'});
+        {intro: 'Choose one or more files: the type is suggested from each file name. The document stays with this home, also when the tenant changes. ID copies and payslips: choose the type "ID or income paper (private)". Only admins and managers can open those.', submit: 'Upload', success: 'Document uploaded.'});
       if (window.kreinDocs) window.kreinDocs.enhanceForm(ui.file.doc_kinds, el.dataset.docKind);
     }
   });

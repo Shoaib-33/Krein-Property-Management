@@ -17,7 +17,7 @@ LABELS = ('Unknown', 'A++++', 'A+++', 'A++', 'A+', 'A', 'B', 'C', 'D', 'E', 'F',
 UTILITIES = ('gas', 'electricity', 'water')
 DOC_KINDS = ('General', 'Contract', 'Lease draft', 'Rent increase', 'Huurcommissie', 'supplier invoice', 'Settlement letter', 'Valuation', 'Inspection report', 'Maintenance report',
              'Quote', 'Energy label', 'Sustainability report', 'VvE', 'Permit', 'Legal notice',
-             'Insurance policy', 'Transfer deed', 'Deed of division')   # grouped in categories by static/documents.js
+             'Insurance policy', 'Transfer deed', 'Deed of division', 'Tenant ID & income')   # grouped in categories by static/documents.js
 
 
 def rows(conn, sql, args=()):
@@ -103,8 +103,11 @@ def property_file(property_id: int, user=Depends(current_user)):
                 FROM tenants t WHERE t.company_id=? AND t.archived_at IS NULL AND (t.home_property_id=? OR t.id IN (SELECT tenant_id FROM contract_people WHERE contract_id IN ({marks})))
                 ORDER BY has_active DESC, t.name''', (property_id, prop['company_id'], property_id, *cids))
         money_kinds = '' if role in ('admin', 'manager', 'finance', 'landlord') else "AND d.kind NOT IN ('payment proof','supplier invoice','deposit evidence') "
+        from .portal_access import ID_ROLES
+        if role not in ID_ROLES:   # ID and income papers: admins and managers only
+            money_kinds += "AND lower(d.kind)<>'tenant id & income' "
         documents = rows(conn, f'''SELECT d.id,d.name,d.kind,d.contract_id,d.property_id,d.case_id,d.folder_id,d.created_at,u.name added_by FROM documents d LEFT JOIN users u ON u.id=d.created_by
-                WHERE d.company_id=? AND d.file_key<>'' AND {NOT_PHOTO} AND (d.property_id=? OR d.contract_id IN ({marks})) {money_kinds}ORDER BY d.id DESC LIMIT 100''',
+                WHERE d.company_id=? AND d.file_key<>'' AND {NOT_PHOTO} AND (d.property_id=? OR d.contract_id IN ({marks})) {money_kinds}ORDER BY d.id DESC LIMIT 500''',
                          (prop['company_id'], property_id, *cids))
         photos = rows(conn, f'SELECT d.id,d.name,d.created_at FROM documents d WHERE d.property_id=? AND NOT ({NOT_PHOTO}) ORDER BY d.id', (property_id,))
         from .tenant_file import MONEY_ROLES
@@ -192,6 +195,9 @@ async def upload_property_document(property_id: int, kind: str = Form('General')
         role = authorize(conn, user, prop['company_id'], STAFF)
         if kind == 'supplier invoice' and role not in ('admin', 'manager', 'finance'):
             raise HTTPException(403, 'Only the finance team and managers file invoices.')
+        from .portal_access import ID_ROLES, is_id_paper
+        if is_id_paper(kind) and role not in ID_ROLES:
+            raise HTTPException(403, 'ID and income papers are only for admins and managers.')
         doc_id = save_document(conn, prop['company_id'], None, user['id'], kind if kind in DOC_KINDS else 'General', upload)
         conn.execute('UPDATE documents SET property_id=? WHERE id=?', (property_id, doc_id))
         if folder_id:   # straight into one of the office's own folders (app/doc_folders.py)

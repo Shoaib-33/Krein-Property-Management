@@ -111,5 +111,47 @@ class DocumentCategoryTests(unittest.TestCase):
             self.assertIn(r.status_code, (413, 422), r.text[:200])
             self.assertNotEqual(r.status_code, 200)
 
+    def test_id_and_income_papers_are_for_admins_and_managers_only(self):
+        """ID copies and payslips (type "Tenant ID & income"): only admins and managers upload, open and see them; never shared."""
+        m = self.login('manager@krein.local')
+        with db.connect() as conn:
+            c = dict(conn.execute("SELECT id,property_id FROM contracts WHERE company_id=1 AND status='active' ORDER BY id LIMIT 1").fetchone())
+        r = self.client.post(f"/api/properties/{c['property_id']}/documents", headers=m, data={'kind': 'Tenant ID & income'}, files={'file': ('paspoort.pdf', PDF, 'application/pdf')})
+        self.assertEqual(r.status_code, 200, r.text)
+        doc = r.json()['id']
+        self.assertEqual(self.client.get(f'/api/documents/{doc}/file', headers=m).status_code, 200)
+        self.assertIn(doc, [d['id'] for d in self.client.get('/api/data?company_id=1', headers=m).json()['documents']])
+        self.assertIn(doc, [d['id'] for d in self.client.get(f"/api/properties/{c['property_id']}/file", headers=m).json()['documents']])
+        self.assertEqual(self.client.post(f'/api/documents/{doc}/share', headers=m, json={'contract_id': c['id']}).status_code, 422)
+        # the finance team handles money, but not ID papers
+        self.client.post('/api/logout', headers=m)
+        f = self.login('finance@krein.local')
+        self.assertEqual(self.client.get(f'/api/documents/{doc}/file', headers=f).status_code, 403)
+        self.assertNotIn(doc, [d['id'] for d in self.client.get('/api/data?company_id=1', headers=f).json()['documents']])
+        r = self.client.post('/api/documents', headers=f, data={'company_id': '1', 'kind': 'Tenant ID & income'}, files={'file': ('loonstrook.pdf', PDF, 'application/pdf')})
+        self.assertEqual(r.status_code, 403)
+
+    def test_id_papers_hidden_from_property_staff_and_inspectors(self):
+        from app.security import password_hash
+        m = self.login('manager@krein.local')
+        with db.connect() as conn:
+            pid = conn.execute("SELECT property_id FROM contracts WHERE company_id=1 AND status='active' ORDER BY id LIMIT 1").fetchone()[0]
+        doc = self.client.post(f'/api/properties/{pid}/documents', headers=m, data={'kind': 'Tenant ID & income'}, files={'file': ('loonstrook.pdf', PDF, 'application/pdf')}).json()['id']
+        self.client.post('/api/logout', headers=m)
+        with db.transaction() as conn:
+            for email, role in (('prop@example.com', 'property'), ('insp@example.com', 'inspector')):
+                uid = conn.execute('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)', (role, email, password_hash('KreinDemo!2026'))).lastrowid
+                conn.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)', (uid, 1, role))
+                if role == 'inspector':
+                    conn.execute('INSERT INTO inspector_assignments(user_id,company_id,property_id,assigned_by,assigned_at) VALUES(?,?,?,?,?)', (uid, 1, pid, 1, db.now()))
+        for email in ('prop@example.com', 'insp@example.com'):
+            h = self.login(email)
+            self.assertEqual(self.client.get(f'/api/documents/{doc}/file', headers=h).status_code, 403, email)
+            self.assertNotIn(doc, [d['id'] for d in self.client.get('/api/data?company_id=1', headers=h).json().get('documents', [])], email)
+            home = self.client.get(f'/api/properties/{pid}/file', headers=h)
+            if home.status_code == 200:
+                self.assertNotIn(doc, [d['id'] for d in home.json()['documents']], email)
+            self.client.post('/api/logout', headers=h)
+
 if __name__ == '__main__':
     unittest.main()

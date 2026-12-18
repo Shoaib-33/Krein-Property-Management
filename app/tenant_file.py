@@ -25,6 +25,7 @@ def tenant_file(tenant_id: int, user=Depends(current_user)):
         role = role['role'] if role else ('admin' if user.get('global_admin') else '')
         scope = getattr(conn, 'scope', None)
         money = role in MONEY_ROLES
+        from .portal_access import ID_ROLES
         contracts = rows(conn, 'SELECT c.*,p.name property_name,p.address,p.city,p.postcode,(c.tenant_id=?) is_main FROM contracts c JOIN properties p ON p.id=c.property_id WHERE c.id IN (SELECT contract_id FROM contract_people WHERE tenant_id=?) AND c.company_id=? ORDER BY c.start_date DESC',
                          (tenant_id, tenant_id, tenant['company_id']))
         if scope is not None:   # a landlord: only his own tenancies of this tenant
@@ -45,7 +46,7 @@ def tenant_file(tenant_id: int, user=Depends(current_user)):
             'bank_accounts': rows(conn, 'SELECT id,iban,holder,bank_name,source,created_at FROM tenant_bank_accounts WHERE tenant_id=? AND company_id=? ORDER BY id', (tenant_id, tenant['company_id'])),
             'requests': rows(conn, f'SELECT id,contract_id,kind,subject,status,created_at,responded_at FROM requests WHERE contract_id IN ({marks}) ORDER BY id DESC LIMIT 20', ids),
             'repairs': rows(conn, f'SELECT id,contract_id,title,urgency,status,reported_on,completed_at FROM repairs WHERE contract_id IN ({marks}) ORDER BY id DESC LIMIT 20', ids),
-            'documents': rows(conn, f'SELECT id,contract_id,name,kind,created_at FROM documents WHERE contract_id IN ({marks}) AND file_key<>"" ' + ('' if money else 'AND kind NOT IN ("payment proof","supplier invoice","deposit evidence") ') + 'ORDER BY id DESC LIMIT 40', ids),
+            'documents': rows(conn, f'SELECT id,contract_id,name,kind,created_at FROM documents WHERE contract_id IN ({marks}) AND file_key<>"" ' + ('' if money else 'AND kind NOT IN ("payment proof","supplier invoice","deposit evidence") ') + ('' if role in ID_ROLES else 'AND lower(kind)<>"tenant id & income" ') + 'ORDER BY id DESC LIMIT 40', ids),
             'money': money,
             # the partner / spouse this tenant rents together with (Add tenant > co-tenant)
             'household': rows(conn, 'SELECT id,name,email,co_of FROM tenants WHERE archived_at IS NULL AND company_id=? AND (co_of=? OR id=? OR co_of=?) AND id<>? ORDER BY id',

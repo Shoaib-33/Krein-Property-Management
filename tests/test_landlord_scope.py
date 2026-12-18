@@ -269,5 +269,21 @@ class LandlordScopeTests(unittest.TestCase):
         self.assertEqual(self.platform.post(f'/api/owners/{manager_owner}/full-access', json={'enabled': True}).status_code, 409)
 
 
+    def test_id_and_income_papers_stay_with_the_office(self):
+        """A landlord never sees or opens the ID and income papers of his own tenants (only admins and managers do)."""
+        prop = self.a_props[0]
+        r = self.manager.post(f'/api/properties/{prop}/documents', data={'kind': 'Tenant ID & income'}, files={'file': ('paspoort.pdf', b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'application/pdf')})
+        self.assertEqual(r.status_code, 200, r.text)
+        doc = r.json()['id']
+        normal = self.manager.post(f'/api/properties/{prop}/documents', data={'kind': 'Energy label'}, files={'file': ('label.pdf', b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'application/pdf')}).json()['id']
+        self.assertEqual(self.a.get(f'/api/documents/{doc}/file').status_code, 403)
+        self.assertEqual(self.a.get(f'/api/documents/{normal}/file').status_code, 200)
+        listed = self.ids(self.a.get('/api/data?company_id=1').json()['documents'])
+        self.assertNotIn(doc, listed)
+        home = self.ids(self.a.get(f'/api/properties/{prop}/file').json()['documents'])
+        self.assertNotIn(doc, home)
+        self.assertIn(normal, home)
+        self.assertEqual(self.a.post('/api/documents', data={'company_id': '1', 'kind': 'Tenant ID & income', 'property_id': str(prop)}, files={'file': ('id.pdf', b'%PDF-1.4\n%%EOF\n', 'application/pdf')}).status_code, 403)
+
 if __name__ == '__main__':
     unittest.main()
