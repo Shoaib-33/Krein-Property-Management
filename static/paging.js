@@ -10,11 +10,11 @@
   const SPECS = {
     invoices: {
       title: 'Rental invoices', sub: 'Issued invoices retain the original rent and tenant details. Search all of them, any month.', endpoint: '/api/invoices', merge: true,
-      placeholder: 'Search invoice number, tenant or property', tabs: [['all', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['paid', 'Paid']],
+      placeholder: 'Search invoice number, tenant or property', tabs: [['all', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['overdue', 'Overdue'], ['short', 'Paid too little'], ['found', 'Payment found'], ['paid', 'Paid']],
       filters: [['email', 'Email', ['All', 'Drafts', 'Sent', 'Queued', 'Failed', 'Not emailed']], ['period', 'Month', 'month']],
       head: ['Invoice', 'Tenant / property', 'Amount', 'Outstanding', 'Due', 'Status', 'Email', ''],
       row: i => [`<strong>${e(i.number)}</strong><small>${e(i.period)}</small>`, peopleCell(i), `<span class="amount">${money(i.total_cents)}</span>`,
-        money(i.balance_cents) + partsCell(i), dateLabel(i.due_date), badge(i.status), emailCell(i), `<div class="actions"><a class="button small" href="/api/invoices/${i.id}/pdf">View PDF</a>${actionBtn('Manage', 'invoice-detail', i.id)}</div>`],
+        money(i.balance_cents) + partsCell(i), dateLabel(i.due_date), payCell(i), emailCell(i), `<div class="actions"><a class="button small" href="/api/invoices/${i.id}/pdf">View PDF</a>${actionBtn('Manage', 'invoice-detail', i.id)}</div>`],
       replace: ['Rental invoices', 'Invoice credit adjustments']
     },
     ledger: {
@@ -38,6 +38,12 @@
     ? `${i.people.map((n, k) => who((i.people_ids || [])[k], n, 'pg-person')).join('')}<small>${home(i)} · shared bill</small>`
     : `${who(i.tenant_id, i.tenant_name)}<small>${home(i)}</small>`;
   const partsCell = i => (i.shares || []).length ? `<div class="co-shares">${i.shares.map(s => `<small class="${s.paid_cents >= s.share_cents ? 'ok' : ''}">${e(s.name.split(' ')[0])}: ${s.paid_cents >= s.share_cents ? 'paid ✓' : money(s.share_cents - s.paid_cents) + ' open'}</small>`).join('')}</div>` : '';
+  // Status column: red overdue, yellow paid too little, green paid; a payment in the bank statement that nobody confirmed yet can be checked here
+  const payCell = i => {
+    const got = i.found_cents || i.paid_cents, some = ['short', 'found'].includes(i.tab);
+    return `<div class="pg-email">${badge(i.status)}${some ? `<small><span translate="no">${money(got)}</span> ${e(i.found_cents ? 'in the bank statement' : 'received')}</small>` : ''}${some && i.found_cents ? `<button type="button" class="button small${i.tab === 'found' ? ' primary' : ''}" data-pg-found="${i.id}">Check payment</button>` : ''}</div>`;
+  };
+  const FOUND = {};   // the invoices on the screen, for the Check payment window
   const oneMail = m => {
     const tag = m.status === 'sent' ? badge('Sent', 'green') : ['queued', 'sending'].includes(m.status) ? badge('Queued', 'amber') : m.status === 'failed' ? badge('Failed', 'red') : badge(m.status, 'gray');
     return `<div class="pg-mail"><span>${e((m.name || m.recipient).split(' ')[0])}</span>${tag}<small title="${e(m.last_error || m.recipient)}">${m.status === 'sent' ? e(dateLabel(m.sent_at)) : m.status === 'failed' ? e((m.last_error || 'Could not send').slice(0, 30)) : 'sending soon'}</small></div>`;
@@ -100,6 +106,7 @@
     const spec = SPECS[id], s = st(id);
     if (r.kinds) s.kinds = r.kinds;
     if (r.tabs) { s.counts = r.tabs; const bar = box.querySelector('.pg-tabs'); if (bar) bar.innerHTML = tabsHtml(id); }
+    if (id === 'invoices') r.items.forEach(i => { FOUND[i.id] = i; });
     s.html = r.items.length ? table(spec.head, r.items.map(spec.row)) : `<div class="empty"><h3>Nothing found</h3><p>${s.q || Object.values(s.f).some(v => v && v !== 'All') ? 'Try a different search or clear the filters.' : 'There are no records yet.'}</p></div>`;
     const from = r.total ? (r.page - 1) * r.page_size + 1 : 0, to = Math.min(r.total, r.page * r.page_size);
     s.foot = `<span>Showing <strong>${fmt(from)}–${fmt(to)}</strong> of <strong>${fmt(r.total)}</strong></span><span class="pg-nav"><label>Rows <select data-pg-size>${SIZES.map(n => `<option ${n === s.size ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -187,6 +194,18 @@
     st(id).page = Math.max(1, Number(b.dataset.pgGo));
     load(id);
     boxOf(b).scrollIntoView({block: 'start', behavior: 'smooth'});
+  });
+  // Check payment: the bank payment next to the invoice; Confirm books it, exactly like Confirm under Bank statements
+  document.addEventListener('click', ev => {
+    const btn = ev.target.closest && ev.target.closest('[data-pg-found]');
+    const i = btn && FOUND[btn.dataset.pgFound];
+    if (!i) return;
+    ev.preventDefault();
+    const short = i.balance_cents - i.found_cents;
+    const line = (label, value) => `<div class="detail-item"><label>${e(label)}</label><strong>${value}</strong></div>`;
+    formModal('Check payment', [], () => api(`/api/bank/lines/${i.found_line_id}/confirm`, {method: 'POST', body: {invoice_id: i.id}}), {
+      intro: `<div class="detail-grid">${line('Invoice', `${e(i.number)}<br>${e(i.tenant_name)}<br>${e(i.property_name)}`)}${line('Bank payment', `${e(i.found_name || '—')}<br>${e(dateLabel(i.found_on))}`)}${line('Outstanding', money(i.balance_cents))}${line('Amount received', money(i.found_cents))}</div>${i.found_text ? `<p translate="no">${e(i.found_text)}</p>` : ''}<p>${short > 0 ? `<strong><span>Paid too little</span>: <span>${money(short)}</span></strong><br><span>After confirming, this part stays open. If the rent in Pandt is wrong, change it on the page of the home.</span>` : e('Confirm when this payment is from this tenant. For another tenant, choose the right invoice under Bank statements.')}</p>`,
+      submit: 'Confirm payment', success: 'Payment confirmed.'});
   });
   // Send a draft invoice to the tenant
   document.addEventListener('click', async ev => {

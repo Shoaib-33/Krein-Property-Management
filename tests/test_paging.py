@@ -67,13 +67,42 @@ class PagingTests(unittest.TestCase):
         self.assertIn(period_back(5), stats)
         self.assertEqual(data['invoice_window']['total'], len(self.client.get('/api/invoices?company_id=1&page_size=200').json()['items']) + 0 if data['invoice_window']['total'] <= 200 else data['invoice_window']['total'])
 
+    def test_red_yellow_green_and_a_payment_waiting_for_confirmation(self):
+        # the boss (21-12): red overdue, yellow paid too little, green paid; a payment nobody confirmed yet is not "overdue"
+        late = self.client.get('/api/invoices?company_id=1&tab=overdue&page_size=200').json()
+        inv = late['items'][0]
+        def row():
+            return next(i for i in self.client.get(f'/api/invoices?company_id=1&q={inv["number"]}').json()['items'] if i['id'] == inv['id'])
+        def bank(amount, day):
+            with db.transaction() as conn:
+                conn.execute("INSERT OR IGNORE INTO bank_imports(id,company_id,filename,format,sha256,lines,booked,created_by,created_at) VALUES(900,1,'x.xml','CAMT.053','x',1,0,1,'2026-12-01')")
+                return conn.execute("INSERT INTO bank_lines(company_id,import_id,dedupe,booked_on,amount_cents,name,status,tenant_id,invoice_id,created_at) VALUES(1,900,?,?,?,'J. Payer','suggested',?,?,'2026-12-01')",
+                                    (day, day, amount, inv['tenant_id'], inv['id'])).lastrowid
+        self.assertEqual((row()['status'], row()['tab']), ('Overdue', 'overdue'))
+        line = bank(inv['balance_cents'] - 1335, '2026-11-26')
+        r = row()
+        self.assertEqual((r['status'], r['tab'], r['found_line_id'], r['found_cents']), ('Partially paid', 'short', line, inv['balance_cents'] - 1335))
+        tabs = self.client.get('/api/invoices?company_id=1').json()['tabs']
+        self.assertEqual((tabs['overdue'], tabs['short']), (late['total'] - 1, late['tabs']['short'] + 1))
+        done = self.client.post(f'/api/bank/lines/{line}/confirm', json={'invoice_id': inv['id']})
+        self.assertEqual(done.status_code, 200, done.text)
+        r = row()                                              # confirmed: the rest stays open, still yellow
+        self.assertEqual((r['tab'], r['balance_cents'], r['found_line_id']), ('short', 1335, None))
+        bank(1335, '2026-12-02')
+        self.assertEqual((row()['status'], row()['tab']), ('Payment found', 'found'))
+        other = late['items'][1]                               # a credit note is not a payment: still overdue
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO ledger(company_id,contract_id,invoice_id,kind,amount_cents,created_by,created_at,note) VALUES(1,?,?,'credit_note',-500,1,'2026-12-01','test')", (other['contract_id'], other['id']))
+        r = next(i for i in self.client.get(f'/api/invoices?company_id=1&q={other["number"]}').json()['items'] if i['id'] == other['id'])
+        self.assertEqual((r['tab'], r['status']), ('overdue', 'Overdue'))
+
     def test_status_tabs_and_grace_days_before_overdue(self):
         from datetime import timedelta
         from app.main import process_overdue_invoices
         listed = self.client.get('/api/invoices?company_id=1&page_size=200').json()
         tabs = listed['tabs']
         self.assertEqual(tabs['all'], listed['total'])
-        self.assertEqual(tabs['all'], tabs['draft'] + tabs['sent'] + tabs['overdue'] + tabs['paid'])
+        self.assertEqual(tabs['all'], sum(v for k, v in tabs.items() if k != 'all'))
         row = listed['items'][0]
         self.assertTrue(row['tenant_id'] and row['property_id'])     # the names in the list open these pages
         late = self.client.get('/api/invoices?company_id=1&tab=overdue&page_size=200').json()

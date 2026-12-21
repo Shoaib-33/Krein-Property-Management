@@ -301,7 +301,7 @@ window.kreinCases = (() => {
     const year = today().slice(0, 4), invs = M ? M.invoices : [], thisYear = invs.filter(i => String(i.period).startsWith(year));
     const billed = thisYear.reduce((t, i) => t + i.total_cents + i.credit_cents, 0), received = thisYear.reduce((t, i) => t + i.paid_cents, 0);
     const who = id => e((f.contracts.find(c => c.id === id) || {}).tenant_name || '');
-    const IS = i => i.balance_cents <= 0 ? (i.paid_cents <= 0 && i.credit_cents < 0 ? badge('Credited', 'gray') : badge('Paid', 'green')) : i.late ? badge('Overdue', 'red') : i.paid_cents > 0 ? badge('Partly paid', 'amber') : badge('Unpaid', 'amber');
+    const IS = i => i.balance_cents <= 0 ? (i.paid_cents <= 0 && i.credit_cents < 0 ? badge('Credited', 'gray') : badge('Paid', 'green')) : i.paid_cents > 0 ? badge('Paid too little', 'amber') : i.late ? badge('Overdue', 'red') : badge('Unpaid', 'amber');
     const fin = !M ? panel('Payments', '', '<p class="pf-coming">Only the finance team and managers see the payments of a home.</p>')
       : panel('Invoices of this home', `Invoiced in ${year}: ${eur(billed)} · received: ${eur(received)}`, table(['Month', 'Tenant', 'Amount', 'Still open', 'Status', ''], invs.slice(0, 24).map(i => [
         `<strong>${e(new Intl.DateTimeFormat(document.documentElement.lang === 'nl' ? 'nl-NL' : 'en-GB', {month: 'long', year: 'numeric'}).format(new Date(i.period + '-01T12:00:00')))}</strong><small>${e(i.number)}</small>`, who(i.contract_id), `<span class="amount">${eur(i.total_cents)}</span>`,

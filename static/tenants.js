@@ -49,18 +49,18 @@
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       const late = inv.some((i, k) => (own[k] ? own[k].open : balance(i)) > 0 && i.due_date < lateFrom());
       const household = split ? {billed: inv.reduce((s, i) => s + i.total_cents, 0), open: inv.reduce((s, i) => s + Math.max(0, balance(i)), 0), others: inv.flatMap(i => (sharesOf(i) || []).filter(x => x.tenant.id !== t.id && x.paid < x.share).map(x => x.tenant.name))} : null;
-      const status = !inv.length ? 'Not invoiced' : open <= 0 ? 'Paid' : late ? 'Overdue' : open < billed ? 'Partly paid' : 'Open';
+      const status = !inv.length ? 'Not invoiced' : open <= 0 ? 'Paid' : open < billed ? 'Paid too little' : late ? 'Overdue' : 'Open';
       return {t, cs, inv, billed, open, pays, status, household, movedIn: cs.some(c => inPeriod(key, c.start_date)), movingOut: cs.some(c => c.end_date && inPeriod(key, c.end_date))};
     }).filter(Boolean).filter(x => !q || `${x.t.name} ${x.t.email} ${x.t.phone} ${homeName(x.t)}`.toLowerCase().includes(q));
     const order = orderHouseholds(people.map(x => x.t));
     people.sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t));
     const f = state.tenantPeriodFilter || 'all';
-    const chips = [['all', 'All', people.length], ['paid', 'Paid', people.filter(x => x.status === 'Paid').length], ['unpaid', 'Not paid', people.filter(x => ['Open', 'Partly paid', 'Overdue'].includes(x.status)).length],
+    const chips = [['all', 'All', people.length], ['paid', 'Paid', people.filter(x => x.status === 'Paid').length], ['unpaid', 'Not paid', people.filter(x => ['Open', 'Paid too little', 'Overdue'].includes(x.status)).length],
       ['overdue', 'Overdue', people.filter(x => x.status === 'Overdue').length], ['nocontract', 'No contract', people.filter(x => !x.cs.length).length], ['manual', 'Manual payment', people.filter(x => x.status === 'Manual payment').length],
       ['in', 'Moved in', people.filter(x => x.movedIn).length], ['out', 'Moving out', people.filter(x => x.movingOut).length]];
-    const shown = people.filter(x => f === 'all' || (f === 'paid' && x.status === 'Paid') || (f === 'unpaid' && ['Open', 'Partly paid', 'Overdue'].includes(x.status)) || (f === 'overdue' && x.status === 'Overdue')
+    const shown = people.filter(x => f === 'all' || (f === 'paid' && x.status === 'Paid') || (f === 'unpaid' && ['Open', 'Paid too little', 'Overdue'].includes(x.status)) || (f === 'overdue' && x.status === 'Overdue')
       || (f === 'nocontract' && !x.cs.length) || (f === 'manual' && x.status === 'Manual payment') || (f === 'in' && x.movedIn) || (f === 'out' && x.movingOut));
-    const tone = {Paid: 'green', Overdue: 'red', 'Partly paid': 'amber', Open: 'blue', 'Not invoiced': 'gray', 'No contract': 'gray', 'Manual payment': 'blue'};
+    const tone = {Paid: 'green', Overdue: 'red', 'Paid too little': 'amber', Open: 'blue', 'Not invoiced': 'gray', 'No contract': 'gray', 'Manual payment': 'blue'};
     // a household is one row: the home and the bill once, each person's own part, status and payment under each other
     const groups = [];
     for (const x of shown) { const m = householdMain(x.t), g = m && x.cs.length && groups.find(g => g[0].t.id === m && g[0].cs.length); if (g) g.push(x); else groups.push([x]); }
@@ -140,7 +140,7 @@
     }
     return out.length ? `<div class="tf-trail">${out.join('')}</div>` : '<span class="muted">Nothing yet</span>';
   }
-  const invStatusOf = i => !i.released_at ? ['Draft', 'gray'] : i.balance_cents <= 0 ? ['Paid', 'green'] : i.balance_cents < i.total_cents ? ['Partly paid', 'amber'] : i.due_date < lateFrom() ? ['Overdue', 'red'] : ['Open', 'blue'];
+  const invStatusOf = i => !i.released_at ? ['Draft', 'gray'] : i.balance_cents <= 0 ? ['Paid', 'green'] : i.balance_cents < i.total_cents ? ['Paid too little', 'amber'] : i.due_date < lateFrom() ? ['Overdue', 'red'] : ['Open', 'blue'];
 
   function filePage() {
     const back = `<button type="button" class="button small" data-tenant-back>← All tenants</button>`;

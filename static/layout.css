@@ -264,3 +264,5 @@ button.pf-card:hover{box-shadow:0 6px 18px #0d352a17}
 /* the buttons of a pop-up stay in view at the bottom while its content scrolls, so nobody has to look for them */
 #modal:not(.doc-modal) .modal-body:has(.modal-footer){padding-bottom:0}
 #modal:not(.doc-modal) .modal-body .modal-footer{position:sticky;bottom:0;z-index:3;background:#fff;padding-bottom:18px;box-shadow:0 -10px 14px -10px rgba(16,44,32,.18)}
+/* invoice list: the two buttons under each other and the email note on two lines, so every column fits (boss's screenshot 21-12) */
+[data-pager=invoices] td .actions{flex-direction:column;align-items:stretch}[data-pager=invoices] td .actions .button{justify-content:center}[data-pager=invoices] .pg-email small{white-space:normal;max-width:150px}

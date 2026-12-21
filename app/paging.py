@@ -17,7 +17,10 @@ router = APIRouter()
 FINANCE = ('manager', 'finance')
 WINDOW_MONTHS = 3
 INVOICE_COLUMNS = 'i.id,i.company_id,i.contract_id,i.number,i.period,i.due_date,i.basic_cents,i.service_cents,i.total_cents,i.created_at,i.released_at,i.quiet'
-TABS = ('all', 'draft', 'sent', 'overdue', 'paid')   # draft: not sent yet; sent: waiting for payment; overdue: past the grace days
+# draft: not sent yet; sent: waiting for payment; overdue (red): past the grace days and no payment found; short (yellow): paid too
+# little, also when that payment is in the bank statement but not confirmed yet; found: the whole amount is in the bank statement
+# and waits for someone to confirm it; paid (green)
+TABS = ('all', 'draft', 'sent', 'overdue', 'short', 'found', 'paid')
 BALANCE = '(SELECT COALESCE(SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id)'
 
 
@@ -87,7 +90,7 @@ def finance_company(conn, user, company_id):
 def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str = '', email: str = 'All', tab: str = 'all', page: int = 1, page_size: int = 50, user=Depends(current_user)):
     page, page_size, offset = page_args(page, page_size)
     tab = tab if tab in TABS else 'all'
-    status = status if status in ('Paid', 'Partially paid', 'Overdue', 'Unpaid') else ''
+    status = status if status in ('Paid', 'Partially paid', 'Payment found', 'Overdue', 'Unpaid') else ''
     with connect() as conn:
         only = finance_company(conn, user, company_id)
         where, params = ['i.company_id=?'], [company_id]
@@ -101,12 +104,21 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
             where.append("(i.number LIKE ? ESCAPE '\\' OR t.name LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR t.email LIKE ? ESCAPE '\\')")
             params += [like(q.strip())] * 4
         job = lambda col: f"(SELECT j.{col} FROM outbound_email_jobs j WHERE j.invoice_id=i.id AND j.kind='invoice_issued' ORDER BY j.id LIMIT 1)"   # one invoice can have an email per co-tenant: show the first
-        base = f'''SELECT {INVOICE_COLUMNS}, t.name AS tenant_name, t.email AS tenant_email, p.name AS property_name, c.tenant_id, c.property_id, {BALANCE} AS balance_cents,
+        # the newest payment in the company's bank statement that seems to be for this invoice and is not confirmed yet (not for a
+        # landlord: these are the lines of the company's own account)
+        found = "(SELECT b.id FROM bank_lines b WHERE b.company_id=i.company_id AND b.status='suggested' AND b.invoice_id=i.id AND b.owner_id IS NULL ORDER BY b.booked_on DESC,b.id DESC LIMIT 1)" if only is None else 'CAST(NULL AS INTEGER)'
+        rows = f'''SELECT {INVOICE_COLUMNS}, t.name AS tenant_name, t.email AS tenant_email, p.name AS property_name, c.tenant_id, c.property_id, {BALANCE} AS balance_cents,
                    {job('id')} AS email_job_id, {job('status')} AS email_status, {job('sent_at')} AS email_sent_at, {job('last_error')} AS email_error, {job('recipient')} AS email_to,
-                   CASE WHEN {BALANCE}<=0 THEN 'Paid' WHEN {BALANCE}<i.total_cents THEN 'Partially paid' WHEN i.released_at IS NOT NULL AND i.due_date<? THEN 'Overdue' ELSE 'Unpaid' END AS status,
-                   CASE WHEN i.released_at IS NULL THEN 'draft' WHEN {BALANCE}<=0 THEN 'paid' WHEN i.due_date<? THEN 'overdue' ELSE 'sent' END AS tab
+                   (SELECT COALESCE(-SUM(l.amount_cents),0) FROM ledger l WHERE l.invoice_id=i.id AND l.kind IN ('payment','reversal')) AS paid_cents, {found} AS found_line_id
                    FROM invoices i JOIN contracts c ON c.id=i.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id
                    WHERE {' AND '.join(where)}'''
+        base = f'''SELECT r.*, f.amount_cents AS found_cents, f.booked_on AS found_on, f.name AS found_name, f.description AS found_text,
+                   CASE WHEN r.balance_cents<=0 THEN 'Paid' WHEN r.released_at IS NOT NULL AND f.amount_cents>=r.balance_cents THEN 'Payment found'
+                        WHEN r.paid_cents>0 OR (r.released_at IS NOT NULL AND f.amount_cents>0) THEN 'Partially paid'
+                        WHEN r.released_at IS NOT NULL AND r.due_date<? THEN 'Overdue' ELSE 'Unpaid' END AS status,
+                   CASE WHEN r.released_at IS NULL THEN 'draft' WHEN r.balance_cents<=0 THEN 'paid' WHEN f.amount_cents>=r.balance_cents THEN 'found'
+                        WHEN r.paid_cents>0 OR f.amount_cents>0 THEN 'short' WHEN r.due_date<? THEN 'overdue' ELSE 'sent' END AS tab
+                   FROM ({rows}) AS r LEFT JOIN bank_lines f ON f.id=r.found_line_id AND r.balance_cents>0'''
         today = late_cutoff()   # overdue only after the grace days
         email = email.lower() if email.lower() in ('sent', 'queued', 'failed') else ('none' if email == 'Not emailed' else 'draft' if email == 'Drafts' else '')
         sql = f'SELECT * FROM ({base}) AS x WHERE 1=1' + (' AND status=?' if status else '') + (' AND released_at IS NULL' if email == 'draft' else ' AND released_at IS NOT NULL AND email_status IS NULL' if email == 'none' else ' AND email_status=?' if email else '')
