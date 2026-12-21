@@ -39,7 +39,7 @@
     if (!open) return;
     ev.preventDefault();
     state.company = Number(open.dataset.groupOpen); sessionStorage.setItem('krein_company', state.company);
-    state.page = 'overview'; state.filter = 'All'; history.replaceState(null, '', '#overview');
+    state.page = 'overview'; state.filter = 'All';
     await refresh();
   });
 })();

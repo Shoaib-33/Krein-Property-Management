@@ -54,7 +54,7 @@
   async function open(id, keepReply = false) {
     if (ui.sel !== id) { ui.d = null; ui.homeEdit = false; if (!keepReply) ui.reply = ''; }
     ui.sel = id;
-    if (state.page !== 'mailbox') { state.page = 'mailbox'; history.replaceState(null, '', '#mailbox'); }
+    if (state.page !== 'mailbox') state.page = 'mailbox';
     render();
     try { ui.d = await api(`/api/mail/${id}`); } catch (err) { toast(err.message); ui.sel = null; ui.d = null; }
     if (state.page === 'mailbox') { render(); if (innerWidth < 900) document.querySelector('.mail-read-col')?.scrollIntoView({block: 'start'}); }

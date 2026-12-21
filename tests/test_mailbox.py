@@ -97,12 +97,13 @@ class MailboxTests(unittest.TestCase):
             self.assertEqual(find('Over de brief van 18 november'), [])
 
     def test_ai_answer_is_checked(self):
+        soon = (__import__('datetime').date.today() + __import__('datetime').timedelta(days=5)).isoformat()   # dates more than 30 days ago are left out
         out = mailbox.clean_ai('Sure! {"summary_en": "Heating broken.", "category": "Plumbing", "urgent": "yes", '
-                               '"dates": [{"date": "2026-11-20", "time": "10:00", "kind": "appointment", "what": "Visit"}, {"date": "1999-01-01"}, {"date": "soon"}], '
+                               '"dates": [{"date": "' + soon + '", "time": "10:00", "kind": "appointment", "what": "Visit"}, {"date": "1999-01-01"}, {"date": "soon"}], '
                                '"case": {"title": "Heating broken", "priority": "extreme"}, "actions": ["Call the installer", 5]}')
         self.assertEqual(out['category'], 'General')          # not a known category
         self.assertFalse(out['urgent'])                        # only a real true counts
-        self.assertEqual([d['date'] for d in out['dates']], ['2026-11-20'])
+        self.assertEqual([d['date'] for d in out['dates']], [soon])
         self.assertEqual(out['case'], {'title': 'Heating broken', 'priority': 'medium'})
         self.assertEqual(out['actions'], ['Call the installer'])
         self.assertEqual(out['summary_nl'], 'Heating broken.')

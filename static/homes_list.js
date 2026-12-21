@@ -222,6 +222,6 @@
   /** Open the homes list with a filter (used by the dashboard). */
   window.kreinHomes.openWith = filter => {
     state.homes = {...(state.homes || {q: '', view: 'list', sort: 'address', dir: 1}), city: '', owner: '', status: '', missing: '', q: '', page: 1, ...filter};
-    state.page = 'properties'; state.propertyView = null; history.replaceState(null, '', '#properties'); render(); scrollTo(0, 0);
+    state.page = 'properties'; state.propertyView = null; render(); scrollTo(0, 0);
   };
 })();

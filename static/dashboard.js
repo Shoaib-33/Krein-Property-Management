@@ -239,7 +239,7 @@
   document.addEventListener('focusout', hideTip);
   const act = el => {
     if (el.dataset.dashPeriod) { state.overviewPeriod = el.dataset.dashPeriod; render(); toast(`Showing ${monthName(el.dataset.dashPeriod, true)}`); return true; }
-    if (el.dataset.dashGo) { state.page = el.dataset.dashGo; state.filter = 'All'; history.replaceState(null, '', '#' + state.page); render(); window.scrollTo(0, 0); return true; }
+    if (el.dataset.dashGo) { state.page = el.dataset.dashGo; state.filter = 'All'; render(); window.scrollTo(0, 0); return true; }
     if (el.dataset.dashSeries) { const k = el.dataset.dashSeries; view.hide.has(k) ? view.hide.delete(k) : view.hide.add(k); if (view.hide.size === 2) view.hide.clear(); render(); return true; }
     if (el.dataset.dashShift) { state.overviewPeriod = shift(state.overviewPeriod || todayStr().slice(0, 7), Number(el.dataset.dashShift)); render(); return true; }
     if (el.dataset.dashRange) { const v = el.dataset.dashRange; view.months = v === 'year' ? 'year' : Number(v); if (v !== 'year') { try { localStorage.setItem('krein_dash_months', view.months); } catch { /* storage unavailable */ } } render(); return true; }

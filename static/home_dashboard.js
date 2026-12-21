@@ -203,7 +203,7 @@
     if (go.page && allowedPage(go.page)) {
       if (go.tenants) state.tenantPeriodFilter = go.tenants;
       if (go.work && window.kreinWork) window.kreinWork.filter(go.work);
-      state.page = go.page; state.filter = 'All'; state.propertyView = null; history.replaceState(null, '', '#' + go.page); render(); scrollTo(0, 0);
+      state.page = go.page; state.filter = 'All'; state.propertyView = null; render(); scrollTo(0, 0);
     }
   });
 })();

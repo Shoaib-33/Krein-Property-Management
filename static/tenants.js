@@ -8,6 +8,7 @@
   const eur = c => money(c || 0);
   const iban = v => v ? String(v).replace(/(.{4})/g, '$1 ').trim() : '';
   const go = (id) => { state.page = 'tenants'; ui.id = Number(id); ui.file = null; state.tenantView = ui.id; render(); scrollTo(0, 0); load(); };
+  window.kreinTenant = go;   // the back arrow opens a tenant again (history.js)
 
   async function load() {
     if (ui.loading || !ui.id) return;

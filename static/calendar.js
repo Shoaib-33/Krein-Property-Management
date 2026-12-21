@@ -190,7 +190,7 @@
       return;
     }
     const pageId = x.page || (x.type === 'task' ? 'tasks' : null);
-    if (pageId && allowedPage(pageId)) { state.page = pageId; state.filter = 'All'; history.replaceState(null, '', '#' + pageId); render(); scrollTo(0, 0); }
+    if (pageId && allowedPage(pageId)) { state.page = pageId; state.filter = 'All'; render(); scrollTo(0, 0); }
   }
 
   function feedDialog() {

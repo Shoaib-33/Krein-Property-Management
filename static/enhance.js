@@ -12,7 +12,6 @@
   const go = page => {
     const m = document.getElementById('modal'); if (m?.open) m.close();
     state.page = page; state.filter = 'All';
-    history.replaceState(null, '', '#' + page);
     render(); window.scrollTo(0, 0);
   };
   const todayStr = () => state.data?.today || new Date().toLocaleDateString('en-CA');
