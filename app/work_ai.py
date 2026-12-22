@@ -40,8 +40,10 @@ Rules:
   order keys, send papers, check something). Fill at most one of "repair" and "task"; both are null when they only ask a question.
   Then "reply" answers it from the lists below. Never invent repairs or tasks.
 - Urgency: Emergency only for danger (gas smell, fire, flooding, no heating in frost); Urgent for things that cannot wait a few days;
-  else Routine. Category "General" when nothing else fits.
-- Turn words like "tomorrow", "Friday" or "next week" into a date with the list of coming days above. No day given: "due_date" is "".
+  else Routine. Category "General" when nothing else fits. Gas smell, boiler, radiators and hot water are "Heating"; taps, leaks,
+  drains and toilets are "Plumbing"; sockets, fuses and lights are "Electrical".
+- Turn words like "tomorrow", "Friday" or "next week" into a date with the list of coming days above. "Before Friday", "by Friday",
+  "voor vrijdag" or "uiterlijk vrijdag" all mean the due date is that Friday itself. No day given: "due_date" is "".
 - "me" or "I" means {me_name} (id {me_id}). Pick the team member and the home only from the lists below, by their id. If a name or address
   fits more than one, leave it null and ask which one in "reply". A repair needs a home: if none is given, ask for it in "reply" and still fill the repair.
 - "reply" for a draft says in one sentence what you filled in, so they can check it before saving.
