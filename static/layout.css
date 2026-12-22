@@ -387,7 +387,8 @@ th.hl-act,td.hl-act{text-align:right;width:60px}
 @media(max-width:1100px){.ct-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.ct-bar .hl-filter{flex:1 1 calc(50% - 5px);min-width:0;overflow:hidden}.ct-bar .hl-filter select{min-width:0;width:100%;max-width:none}.ct-bar .hl-search{min-width:0;flex-basis:100%}.ct-count{margin-left:0}}
 .ct-panel td{font-size:13.5px}
-@media(max-width:1500px){.ct-grid{grid-template-columns:1fr}.ct-side{order:-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ct-side-head{grid-column:1/-1}}
+@media(max-width:1500px) and (min-width:1440px){.ct-grid{grid-template-columns:minmax(0,1fr) 250px;gap:14px}.ct-panel td{font-size:12.5px;padding-left:6px;padding-right:6px}.ct-panel th{padding-left:6px;padding-right:6px}.ct-side{padding:12px}}
+@media(max-width:1439px){.ct-grid{grid-template-columns:1fr}.ct-side{order:-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.ct-side-head{grid-column:1/-1}}
 @media(max-width:800px){.ct-side{grid-template-columns:1fr}}
 .ct-panel td:last-child,.ct-panel th:last-child{width:56px;padding-left:4px;padding-right:8px}
 @media(max-width:560px){.kcards.ct-figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ct-figs .kcard{padding:12px}.ct-figs .kcard-icon{display:none}.ct-figs .kcard-value{font-size:24px}}
@@ -407,17 +408,20 @@ th.hl-act,td.hl-act{text-align:right;width:60px}
 .fh-panel{padding:16px 20px;margin-bottom:18px}
 .fh-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px}.fh-head>div{flex:1}.fh-head h2{margin:0;font-size:16px}.fh-head p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
 .fh-head .kcard-icon{width:36px;height:36px;background:#e2f3ec;color:#1f7a5f}
-.fh-chart{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:end;height:240px;padding:0 4px;border-bottom:1px solid var(--line)}
-.fh-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:6px;min-width:0}
-.fh-col{display:block;width:100%;max-width:120px;background:#cfe9dd;border-radius:8px 8px 0 0;min-height:2px}
+.fh-plot{position:relative;padding:26px 0 0 70px;margin-bottom:30px}
+.fh-ticks{position:absolute;left:0;right:0;top:26px;bottom:0;pointer-events:none}
+.fh-tick{position:absolute;left:0;right:0;height:0;border-top:1px dashed #e3ebe6}
+.fh-tick span{position:absolute;left:0;width:62px;text-align:right;transform:translateY(-50%);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.fh-chart{position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;align-items:end;height:240px;padding:0 4px;border-bottom:1px solid #cfdcd5}
+.fh-bar{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0}
+.fh-col{position:relative;display:block;width:100%;max-width:120px;background:#cfe9dd;border-radius:8px 8px 0 0;min-height:2px}
 .fh-bar.now .fh-col{background:#1f7a5f}
-.fh-val{font-size:12.5px;font-weight:750;color:var(--ink);white-space:nowrap}
-.fh-m{font-size:12px;color:var(--muted);margin-bottom:-24px;white-space:nowrap}
-.fh-chart{margin-bottom:28px}
+.fh-val{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:6px;font-size:12.5px;font-weight:750;color:var(--ink);white-space:nowrap}
+.fh-m{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:7px;font-size:12px;color:var(--muted);white-space:nowrap}
 .fh-home{display:flex;align-items:center;gap:6px}.fh-home .icon{width:14px;height:14px;color:var(--muted);flex:none}
 .fh-panel .table-wrap{margin:0 -20px -16px}
 @media(max-width:900px){.kcards.fh-figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:560px){.kcards.fh-figs{gap:10px}.fh-figs .kcard{padding:12px}.fh-figs .kcard-icon{display:none}.fh-figs .kcard-value.fh-money{font-size:19px}.fh-chart{gap:6px;height:200px}.fh-val{font-size:10px}.fh-m{font-size:10px}}
+@media(max-width:560px){.kcards.fh-figs{gap:10px}.fh-figs .kcard{padding:12px}.fh-figs .kcard-icon{display:none}.fh-figs .kcard-value.fh-money{font-size:19px}.fh-chart{gap:6px;height:200px}.fh-plot{padding-left:52px}.fh-tick span{width:46px;font-size:9.5px}.fh-val{font-size:9px}.fh-m{font-size:10px}}
 
 /* Owners & VvE (boss's design, 16-12-2026) */
 .ov-tabs{margin:0 0 16px}.ov-tabs .tl-tab .icon{width:16px;height:16px}

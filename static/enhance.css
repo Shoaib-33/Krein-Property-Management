@@ -142,7 +142,8 @@ code{font-size:11px;background:#f1f6f3;padding:2px 6px;border-radius:5px}
 .ib-body{display:grid;grid-template-columns:1fr 250px;flex:1;min-height:0}
 .ib-chat{display:flex;flex-direction:column;min-height:0;min-width:0}
 .ib-thread{flex:1;overflow:auto;padding:20px;background:linear-gradient(#f8fbf9,#f4f8f6);display:flex;flex-direction:column;gap:12px}
-.ib-row{display:flex}.ib-row.mine{justify-content:flex-end}
+.ib-row{display:flex;gap:9px;align-items:flex-start}.ib-row.mine{flex-direction:row-reverse}
+.ib-av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;background:#e6efe9;color:#2c5a45;font-size:11px;font-weight:700}.ib-row.mine .ib-av{background:var(--green);color:#fff}
 .ib-bubble{max-width:78%;padding:10px 14px;border-radius:16px 16px 16px 4px;background:#fff;border:1px solid var(--line);box-shadow:0 1px 3px #18352508;animation:rise .25s both}
 .ib-row.mine .ib-bubble{background:#dff1e8;border-color:#c5e3d3;border-radius:16px 16px 4px 16px}
 .ib-meta{display:flex;gap:10px;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:3px}
@@ -197,10 +198,10 @@ code{font-size:11px;background:#f1f6f3;padding:2px 6px;border-radius:5px}
 .cm-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--line)}
 .cm-acts .ib-head-actions{gap:6px}.cm-acts .ib-head-actions .button{padding:7px 12px;font-size:12.5px;min-height:34px}
 .cm-acts .ib-head-actions select{padding:6px 8px}
-.cm-acts>.button{display:inline-flex;align-items:center;gap:6px}.cm-acts>.button .icon{width:14px;height:14px}
+.cm-acts>.button.small{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;font-size:12px;min-height:31px}.cm-acts>.button.small .icon{width:13px;height:13px}
 .cm-acts .ib-head-actions{flex-wrap:wrap}
 .cm-inbox .inbox-detail{container-type:inline-size}
-@container (max-width:760px){.cm-acts>.button .cm-lab{display:none}.cm-acts>.button{padding:7px 9px}.cm-acts .ib-prio>span{display:none}.cm-acts .ib-spacer{display:none}}
+@container (max-width:470px){.cm-acts>.button .cm-lab{display:none}.cm-acts>.button{padding:7px 9px}.cm-acts .ib-prio>span{display:none}.cm-acts .ib-spacer{display:none}}
 .cm-inbox .ib-composer{padding:8px 14px 10px;gap:7px}.cm-inbox .ib-actions{padding-right:96px}@media(max-width:800px){.cm-inbox .ib-actions{padding-right:56px}}.cm-inbox .ib-composer textarea{min-height:58px}
 .cm-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 2px}
 .cm-tab{border:0;background:transparent;padding:6px 12px;font:inherit;font-size:13px;font-weight:650;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}

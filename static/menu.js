@@ -66,7 +66,7 @@
       const target = s.key !== 'work' && s.pages.some(p => p.id === last[s.key]) ? last[s.key] : s.pages[0].id;
       const tip = (HELP[s.key] || [])[nl() ? 1 : 0] || '';
       const g = groupOf(s.key), head = i === 0 || groupOf(secs[i - 1].key) !== g ? `<div class="nav-label">${e(tr(g))}</div>` : '';
-      return head + `<button class="nav-item${s === here ? ' active' : ''}" data-action="navigate" data-page="${target}" data-msection="${s.key}" title="${e(tip)}" ${s === here ? 'aria-current="page"' : ''}>${icon(s.ic)}<span>${e(tr(s.label))}</span>${badge(sum(s), urgent(s))}</button>`;
+      return head + `<button class="nav-item${s === here ? ' active' : ''}${s.key === 'settings' ? ' nav-settings' : ''}" data-action="navigate" data-page="${target}" data-msection="${s.key}" title="${e(tip)}" ${s === here ? 'aria-current="page"' : ''}>${icon(s.ic)}<span>${e(tr(s.label))}</span>${badge(sum(s), urgent(s))}</button>`;
     });
     nav.classList.add('menu9');
     nav.innerHTML = items.join('');

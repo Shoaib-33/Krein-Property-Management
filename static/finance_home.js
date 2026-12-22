@@ -35,13 +35,21 @@
   }
   const sum = list => list.reduce((s, x) => s + (x.open != null ? x.open : x.total_cents), 0);
 
+  // a round top value for the € scale on the left (1, 2, 2.5 or 5 times a power of ten per step)
+  function scale(maxCents) {
+    const raw = Math.max(1, maxCents / 100) / 5, p = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map(f => f * p).find(s => s >= raw);
+    return {step, top: step * 5};
+  }
   function chart(months, ym) {
-    const max = Math.max(1, ...months.map(x => x.v));
+    const {step, top} = scale(Math.max(...months.map(x => x.v)));
+    const euro = v => new Intl.NumberFormat('en-NL', {style: 'currency', currency: 'EUR', maximumFractionDigits: 0}).format(v);
+    const ticks = [0, 1, 2, 3, 4, 5].map(i => `<div class="fh-tick" data-b="${i * 20}"><span translate="no">${euro(i * step)}</span></div>`).join('');
     const bars = months.map(x => {
-      const h = Math.round(x.v / max * 100);
-      return `<div class="fh-bar${x.m === ym ? ' now' : ''}"><span class="fh-val" translate="no">${x.v ? money(x.v) : '—'}</span><span class="fh-col" data-h="${h}" aria-hidden="true"></span><span class="fh-m" translate="no">${e(monthName(x.m))}</span></div>`;
+      const h = Math.round(x.v / 100 / top * 1000) / 10;
+      return `<div class="fh-bar${x.m === ym ? ' now' : ''}"><span class="fh-col" data-h="${h}" aria-hidden="true"><span class="fh-val" translate="no">${x.v ? money(x.v) : '—'}</span></span><span class="fh-m" translate="no">${e(monthName(x.m))}</span></div>`;
     }).join('');
-    return `<div class="fh-chart" role="img" aria-label="${e(T('Rent received per month'))}: ${months.map(x => `${e(monthName(x.m))} ${x.v ? money(x.v) : '0'}`).join(', ')}">${bars}</div>`;
+    return `<div class="fh-plot" role="img" aria-label="${e(T('Rent received per month'))}: ${months.map(x => `${e(monthName(x.m))} ${x.v ? money(x.v) : '0'}`).join(', ')}"><div class="fh-ticks" aria-hidden="true">${ticks}</div><div class="fh-chart">${bars}</div></div>`;
   }
 
   function page() {
@@ -75,7 +83,7 @@
   renderPage = () => state.page === 'finance-home' ? page() : baseRender();
   // bar heights are set from JS (the page's security rules do not allow inline styles)
   const baseShell = render;
-  render = (...a) => { const r = baseShell(...a); document.querySelectorAll('.fh-col[data-h]').forEach(b => { b.style.height = Math.max(2, Number(b.dataset.h)) + '%'; }); return r; };
+  render = (...a) => { const r = baseShell(...a); document.querySelectorAll('.fh-col[data-h]').forEach(b => { b.style.height = Number(b.dataset.h) + '%'; }); document.querySelectorAll('.fh-tick[data-b]').forEach(t => { t.style.bottom = t.dataset.b + '%'; }); return r; };
   document.addEventListener('click', ev => {
     const g = ev.target.closest('[data-fh-go]');
     if (!g) return;
