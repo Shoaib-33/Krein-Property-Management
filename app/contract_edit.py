@@ -2,14 +2,18 @@
 
 Edit: the end date, the agreed deposit and the monthly rent (basic rent and service charge). The signing and start
 date and the rent history are locked in the database (they are the legal record of the tenancy), so a different rent is
-saved as a new rent from a date, the way a rent increase is; invoices that already exist keep their amounts. Without a
-date the new rent starts on the first month that has no invoice yet; a date before the tenancy started means its start.
+saved as a new rent from a date, the way a rent increase is. Without a date the new rent applies from this month; a date
+before the tenancy started means its start. Invoices from that date on that have no payment or credit booked yet get the
+new amount (an invoice revision: the difference is booked, the old amounts are kept, a tenant who has it is told); an
+invoice with a payment or credit on it keeps its amount, and the message after saving names it.
 A new rent from the same date as an earlier one corrects that rent (the old amounts stay in the audit log).
 A contract with a wrong start or signing date is deleted and recorded again (possible until something happened on it).
 
 Delete: for a contract entered by mistake, before anything happened on it. A contract with invoices sent to the tenant,
 payments, a deposit, repairs, inspections, messages or other history cannot be deleted; end it instead (End tenancy).
 Draft invoices that were never sent go with it. Its documents stay with the home (no file is deleted)."""
+import calendar
+import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -45,6 +49,64 @@ def _cents(data, key, label, allow_zero=True):
     if not value.is_finite() or value < 0 or (value == 0 and not allow_zero) or value > 10_000_000:
         raise HTTPException(422, f'Enter a valid {label}.')
     return int((value * 100).to_integral_value())
+
+
+def reprice(conn, user, contract, rent_from):
+    """Invoices with days from rent_from on get the rent that now applies, while nothing is paid or credited on them.
+    With a payment or credit already booked, a lower rent becomes a credit note for the difference (the payment stays, the
+    invoice is then paid when the tenant paid the right rent); a higher rent leaves that invoice as it is.
+    Returns (numbers updated, numbers kept)."""
+    from .invoice_tools import edit_block, lines_of
+    from .main import euros, insert, invoice_balance, period_rent
+    from .portal_access import notify_tenant
+    updated, kept = [], []
+    for inv in conn.execute('SELECT * FROM invoices WHERE contract_id=? AND period>=? ORDER BY period,id', (contract['id'], rent_from[:7])).fetchall():
+        snap = json.loads(inv['snapshot'] or '{}')
+        y, m = int(inv['period'][:4]), int(inv['period'][5:7])
+        try:
+            start, end = date.fromisoformat(snap['from']), date.fromisoformat(snap['to'])
+        except (KeyError, TypeError, ValueError):
+            start, end = date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+        if end.isoformat() < rent_from:
+            continue
+        basic, service, _ = period_rent(conn, contract['id'], start, end)
+        reason = f'Rent changed from {rent_from}'
+        if edit_block(conn, inv['id']):
+            credited = conn.execute("SELECT COALESCE(SUM(amount_cents),0) FROM ledger WHERE invoice_id=? AND kind='credit_note'", (inv['id'],)).fetchone()[0]
+            lower = inv['basic_cents'] + inv['service_cents'] + credited - basic - service   # after earlier credits: saving twice credits once
+            if lower <= 0:
+                if lower < 0:
+                    kept.append(inv['number'])
+                continue
+            credit = insert(conn, 'credit_notes', {'company_id': inv['company_id'], 'invoice_id': inv['id'], 'amount_cents': lower, 'reason': reason, 'status': 'approved', 'created_by': user['id'],
+                                                   'reviewed_by': user['id'], 'review_note': 'The rent of the contract was lowered', 'created_at': now(), 'reviewed_at': now()})
+            insert(conn, 'ledger', {'company_id': inv['company_id'], 'contract_id': inv['contract_id'], 'invoice_id': inv['id'], 'kind': 'credit_note', 'amount_cents': -lower,
+                                    'created_by': user['id'], 'created_at': now(), 'note': f'Credit note #{credit}: {reason}'})
+            audit(conn, user['id'], inv['company_id'], 'credited_rent_change', 'credit_note', credit, {'invoice_id': inv['id'], 'number': inv['number'], 'amount_cents': lower, 'rent_from': rent_from})
+            if inv['released_at'] and not inv['quiet']:
+                notify_tenant(conn, inv['contract_id'], 'Invoice adjustment approved', f'Credit of {lower / 100:.2f} has been applied to invoice {inv["number"]}.', 'payments')
+            if invoice_balance(conn, inv['id']) <= 0:   # nothing is due any more: the reminders stop now
+                for case in conn.execute("SELECT id FROM arrears_cases WHERE invoice_id=? AND status IN ('open','paused')", (inv['id'],)).fetchall():
+                    conn.execute("UPDATE arrears_cases SET status='resolved',paused_until=NULL,updated_at=? WHERE id=?", (now(), case['id']))
+            updated.append(inv['number'])
+            continue
+        if (basic, service) == (inv['basic_cents'], inv['service_cents']):
+            continue
+        before = lines_of(inv, snap)
+        total = basic + service + sum(int(i.get('amount_cents') or 0) for i in snap.get('extra_items') or [])
+        snap.update({'basic_cents': basic, 'service_cents': service})
+        conn.execute('UPDATE invoices SET basic_cents=?,service_cents=?,total_cents=?,snapshot=? WHERE id=?', (basic, service, total, json.dumps(snap), inv['id']))
+        insert(conn, 'ledger', {'company_id': inv['company_id'], 'contract_id': inv['contract_id'], 'invoice_id': inv['id'], 'kind': 'adjustment', 'amount_cents': total - inv['total_cents'],
+                                'created_by': user['id'], 'created_at': now(), 'note': f'Invoice {inv["number"]} revised: {reason}'[:300]})
+        after = {**before, 'basic_cents': basic, 'service_cents': service, 'total_cents': total}
+        revision = conn.execute('SELECT COALESCE(MAX(revision),0)+1 FROM invoice_revisions WHERE invoice_id=?', (inv['id'],)).fetchone()[0]
+        insert(conn, 'invoice_revisions', {'company_id': inv['company_id'], 'invoice_id': inv['id'], 'revision': revision, 'before_json': json.dumps(before), 'after_json': json.dumps(after),
+                                           'reason': reason, 'edited_by': user['id'], 'created_at': now()})
+        audit(conn, user['id'], inv['company_id'], 'revised', 'invoice', inv['id'], {'revision': revision, 'changed_fields': [], 'total_before': inv['total_cents'], 'total_after': total, 'reason': reason})
+        if inv['released_at'] and not inv['quiet']:
+            notify_tenant(conn, inv['contract_id'], 'Your invoice was updated', f'Invoice {inv["number"]} now totals {euros(total)}, due {inv["due_date"]}. Reason: {reason}', 'payments')
+        updated.append(inv['number'])
+    return updated, kept
 
 
 @router.post('/api/contracts/{contract_id}/edit')
@@ -91,12 +153,9 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
         current = past[-1] if past else (versions[0] if versions else None)
         rent_from, corrected = None, None
         if not current or (current['basic_cents'], current['service_cents']) != (basic, service):
-            # no date given: from the first month that has no invoice yet (invoices already made keep their amounts)
+            # no date given: from this month (the rent you change is the rent now)
             rent_from = _day(data, 'rent_from', 'date the new rent applies from', required=False) if current else c['start_date']
-            if not rent_from:
-                last = conn.execute('SELECT MAX(period) FROM invoices WHERE contract_id=?', (contract_id,)).fetchone()[0]
-                first = date.fromisoformat(f'{last}-01') if last else None
-                rent_from = (date(first.year + first.month // 12, first.month % 12 + 1, 1).isoformat() if first else today[:8] + '01')
+            rent_from = rent_from or today[:8] + '01'
             rent_from = max(rent_from, c['start_date'])   # a date before the tenancy started: from its start
             if c['end_date'] and rent_from > (end or c['end_date']):
                 raise HTTPException(422, f'The new rent would start on {rent_from}, after the tenancy ends. Choose an earlier date.')
@@ -110,13 +169,13 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
                     conn.execute('DELETE FROM record_deletion')
             conn.execute('INSERT INTO rent_versions(company_id,contract_id,effective_from,basic_cents,service_cents,created_at,created_by) VALUES(?,?,?,?,?,?,?)',
                          (c['company_id'], contract_id, rent_from, basic, service, now(), user['id']))
-        invoiced = conn.execute('SELECT 1 FROM invoices WHERE contract_id=? AND period>=?', (contract_id, (rent_from or '9999')[:7])).fetchone()
+        updated, kept = reprice(conn, user, c, rent_from) if rent_from else ([], [])
         audit(conn, user['id'], c['company_id'], 'edited', 'contract', contract_id,
               {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'], 'pay_at_end': c['pay_at_end'],
                           'basic_cents': current['basic_cents'] if current else None, 'service_cents': current['service_cents'] if current else None},
                'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from},
-               **({'corrected_rent': corrected} if corrected else {})})
-    return {'ok': True, 'invoices': bool(invoiced), 'rent_from': rent_from, 'corrected': bool(corrected)}
+               **({'corrected_rent': corrected} if corrected else {}), **({'invoices_updated': updated} if updated else {}), **({'invoices_kept': kept} if kept else {})})
+    return {'ok': True, 'rent_from': rent_from, 'corrected': bool(corrected), 'updated': updated, 'kept': kept}
 
 
 # what makes a contract part of the records: it then has to be ended, not deleted

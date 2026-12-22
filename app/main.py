@@ -222,6 +222,30 @@ def rent_at(conn, contract_id, when):
     return conn.execute('SELECT * FROM rent_versions WHERE contract_id=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1', (contract_id, when)).fetchone()
 
 
+def period_rent(conn, contract_id, start, end):
+    """(basic, service, temporary rents used) in cents for the days start..end of one month: each day is 1/days-in-month of
+    the rent that applies that day (a temporary rent, e.g. a Huurcommissie case, goes before the contract rent)."""
+    from .rent_override import override_on, overrides_of
+    days = calendar.monthrange(start.year, start.month)[1]
+    versions = conn.execute('SELECT * FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (contract_id,)).fetchall()
+    temporary, used = overrides_of(conn, contract_id), set()
+    basic = service = Decimal(0)
+    for offset in range((end - start).days + 1):
+        day = (start + timedelta(days=offset)).isoformat()
+        r = None
+        for v in versions:
+            if v['effective_from'] <= day:
+                r = v
+        if not r:
+            raise HTTPException(409, f'Contract #{contract_id} has no rent history covering {day}.')
+        o = override_on(temporary, day)
+        if o:
+            r = o; used.add(o['reason'])
+        basic += Decimal(r['basic_cents']) / days
+        service += Decimal(r['service_cents']) / days
+    return int(basic.quantize(Decimal('1'), rounding=ROUND_HALF_UP)), int(service.quantize(Decimal('1'), rounding=ROUND_HALF_UP)), used
+
+
 def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=False):
     """One invoice per tenancy for the month. draft=True (or the company's automatic sending switched off): drafts that
     staff check, edit and send; otherwise sent to the tenants at once."""
@@ -240,25 +264,8 @@ def issue_month(conn, company_id, period, user_id, only_contracts=None, draft=Fa
             continue
         start = max(first, date.fromisoformat(c['start_date']))
         end = min(last, date.fromisoformat(c['end_date'])) if c['end_date'] else last
-        basic = Decimal(0)
-        service = Decimal(0)
+        b, s, used = period_rent(conn, c['id'], start, end)
         versions = conn.execute('SELECT * FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (c['id'],)).fetchall()
-        from .rent_override import override_on, overrides_of
-        temporary, used = overrides_of(conn, c['id']), set()   # a temporary rent (e.g. a Huurcommissie case) goes before the contract rent
-        for offset in range((end - start).days + 1):
-            day = (start + timedelta(days=offset)).isoformat()
-            r = None
-            for v in versions:
-                if v['effective_from'] <= day:
-                    r = v
-            if not r:
-                raise HTTPException(409, f'Contract #{c["id"]} has no rent history covering {day}.')
-            o = override_on(temporary, day)
-            if o:
-                r = o; used.add(o['reason'])
-            basic += Decimal(r['basic_cents']) / last.day
-            service += Decimal(r['service_cents']) / last.day
-        b, s = int(basic.quantize(Decimal('1'), rounding=ROUND_HALF_UP)), int(service.quantize(Decimal('1'), rounding=ROUND_HALF_UP))
         number = f'KPM-{company_id}-{period.replace("-", "")}-{c["id"]:04d}'
         snapshot = {k: c[k] for k in ('tenant_name', 'tenant_email', 'address', 'property_name', 'company_name', 'company_address', 'payment_instructions')}
         from .tenant_address import one_line as postal_line

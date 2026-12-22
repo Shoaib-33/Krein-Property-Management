@@ -3,6 +3,7 @@ import contextlib
 import io
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -69,35 +70,63 @@ class ContractEditTests(unittest.TestCase):
         self.assertEqual(self.login('tenant@krein.local').post(f'/api/contracts/{cid}/edit', json={}).status_code, 403)
 
     def test_change_the_rent_without_a_date_and_correct_it(self):
-        """The boss: changing the rent needed a date and sometimes gave a red error."""
-        from app.main import issue_month
+        """The boss: changing the rent needed a date and sometimes gave a red error; then "the edited rent does not save"
+        (it only started after the last invoiced month, so the old rent kept showing). Now: from this month, and the
+        invoices from then on get the new amount unless a payment is booked on them."""
+        from app.clock import local_today
+        from app.main import insert, invoice_balance, issue_month
         pid, cid, _ = self.new_contract()
+        today = local_today()
+        months = [date(today.year + (today.month - 1 + n) // 12, (today.month - 1 + n) % 12 + 1, 1).strftime('%Y-%m') for n in range(3)]
         with db.transaction() as conn:
-            issue_month(conn, 1, '2027-02', 1, only_contracts={cid}, draft=True)
+            issue_month(conn, 1, months[0], 1, only_contracts={cid}, draft=True)    # a draft
+            issue_month(conn, 1, months[1], 1, only_contracts={cid})                # sent to the tenant
+            issue_month(conn, 1, months[2], 1, only_contracts={cid}, draft=True)
+            paid = conn.execute('SELECT id,number FROM invoices WHERE contract_id=? AND period=?', (cid, months[2])).fetchone()
+            insert(conn, 'ledger', {'company_id': 1, 'contract_id': cid, 'invoice_id': paid['id'], 'kind': 'payment', 'amount_cents': -5000, 'created_by': 1, 'created_at': db.now(), 'note': 'part'})
         edit = lambda **k: self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '0', 'service_charge': '200', **k})
 
         def history():
             with db.connect() as conn:
                 return [tuple(r) for r in conn.execute('SELECT effective_from,basic_cents FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (cid,))]
-        # no date: from the first month without an invoice (February 2027 is already made)
+
+        def basics():
+            with db.connect() as conn:
+                return [r[0] for r in conn.execute('SELECT basic_cents FROM invoices WHERE contract_id=? ORDER BY period', (cid,))]
+        # no date: from this month; the draft and the sent invoice get the new rent, the one with a payment keeps its amount
         r = edit(basic_rent='1200')
         self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual((r.json()['rent_from'], r.json()['corrected']), ('2027-03-01', False))
-        # the same date again: a correction of that rent, not a red error
-        r = edit(basic_rent='1210', rent_from='2027-03-01')
+        d = r.json()
+        self.assertEqual((d['rent_from'], d['corrected'], len(d['updated']), d['kept']), (months[0] + '-01', False, 2, [paid['number']]))
+        self.assertEqual(basics(), [120000, 120000, 115000])
+        with db.connect() as conn:
+            first = conn.execute('SELECT id FROM invoices WHERE contract_id=? AND period=?', (cid, months[0])).fetchone()[0]
+            self.assertEqual(invoice_balance(conn, first), 120000 + 20000)   # the ledger follows the new amount
+            self.assertEqual(conn.execute('SELECT COUNT(*) FROM invoice_revisions WHERE invoice_id=?', (first,)).fetchone()[0], 1)
+        # the same date again: a correction of that rent, not a red error; the invoices follow again
+        r = edit(basic_rent='1210', rent_from=months[0] + '-01')
         self.assertEqual(r.status_code, 200, r.text)
         self.assertTrue(r.json()['corrected'])
-        self.assertEqual(history(), [('2023-04-01', 115000), ('2027-03-01', 121000)])
+        self.assertEqual(history(), [('2023-04-01', 115000), (months[0] + '-01', 121000)])
+        self.assertEqual(basics(), [121000, 121000, 115000])
         with db.connect() as conn:
             log = conn.execute("SELECT payload FROM audit WHERE entity='contract' AND entity_id=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()[0]
         self.assertIn('120000', log)   # the corrected amount stays in the audit log
+        # a lower rent on the invoice with a payment: a credit note for the difference, the payment stays
+        r = edit(basic_rent='1100', rent_from=months[0] + '-01')
+        self.assertEqual((r.status_code, r.json()['kept']), (200, []))
+        self.assertIn(paid['number'], r.json()['updated'])
+        with db.connect() as conn:
+            self.assertEqual(invoice_balance(conn, paid['id']), 115000 + 20000 - 5000 - 5000)   # 50 euro less than the old rent
+            self.assertEqual(conn.execute("SELECT amount_cents,status FROM credit_notes WHERE invoice_id=?", (paid['id'],)).fetchone()[:], (5000, 'approved'))
+        r = edit(basic_rent='1100', rent_from=months[0] + '-01')   # saved again: no second credit
+        self.assertNotIn(paid['number'], r.json()['updated'])
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM credit_notes WHERE invoice_id=?", (paid['id'],)).fetchone()[0], 1)
         # a date before the tenancy started means its start: here that corrects the first rent
         r = edit(basic_rent='1210', service_charge='150', rent_from='2020-01-01')
         self.assertEqual((r.status_code, r.json()['rent_from']), (200, '2023-04-01'))
-        self.assertEqual(history(), [('2023-04-01', 121000), ('2027-03-01', 121000)])
-        # invoices already made keep their amount
-        with db.connect() as conn:
-            self.assertEqual(conn.execute("SELECT basic_cents FROM invoices WHERE contract_id=? AND period='2027-02'", (cid,)).fetchone()[0], 115000)
+        self.assertEqual(history(), [('2023-04-01', 121000), (months[0] + '-01', 110000)])
 
     def test_delete_a_contract_entered_by_mistake_keeps_its_document(self):
         pid, cid, doc = self.new_contract()
