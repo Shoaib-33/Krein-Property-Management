@@ -105,7 +105,9 @@
       + periodBar(key, `All tenants, with their rent and payments of ${e(periodLabel(key))}`) + panel('Tenants', `${people.length} tenants · money columns for ${periodLabel(key)}`, (totals ? `<div class="panel-body">${totals}</div>` : '') + search + table(head, body, 'No tenant matches this search or filter.')).replace('<section class="panel">', '<section class="panel no-table-filter">');
   }
   document.addEventListener('click', ev => { const chip = ev.target.closest('[data-tf-chip]'); if (chip) { state.tenantPeriodFilter = chip.dataset.tfChip; render(); } });
-  document.addEventListener('click', ev => { const chip = ev.target.closest('[data-tl-chip]'); if (chip) { state.tenantListFilter = chip.dataset.tlChip; render(); } });
+  document.addEventListener('click', ev => { const chip = ev.target.closest('[data-tl-chip]'); if (chip) { state.tenantListFilter = state.tenantListFilter === chip.dataset.tlChip && chip.classList.contains('tl-check-row') ? 'all' : chip.dataset.tlChip; render(); } });
+  document.addEventListener('click', ev => { const b = ev.target.closest('[data-tl-page]'); if (b && !b.disabled) { state.tenantPage = Number(b.dataset.tlPage); render(); scrollTo(0, 0); } });
+  document.addEventListener('change', ev => { if (ev.target.matches?.('[data-tl-size]')) { state.tenantSize = Number(ev.target.value) || 10; state.tenantPage = 1; render(); } });
 
   const baseRender = renderPage;
   renderPage = () => {

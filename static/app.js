@@ -175,50 +175,73 @@ function houseArt(tone=0){return `<svg class="house-scene" viewBox="0 0 400 180"
 /** Homes: the list in homes_list.js is the only Homes page; the old card view is retired. */
 function propertiesPage(){return window.kreinHomes&&window.kreinHomes.page?window.kreinHomes.page():heading('Homes','Loading…','','HOMES');}
 function tenantsPage(){
+ // Tenants list in the boss's design (aanpassingen, Dec 2026): tabs, a "to check" box, and one row per household
+ const T=s=>window.kreinT?kreinT(s):s;
  const active=rows('tenants').filter(t=>!t.archived_at);
  const money_=!['property','inspector'].includes(company().role);
  const q=(state.tenantSearch||'').toLowerCase();
  const homeName=t=>{const h=byId('properties',t.home_property_id);return h.id?h.name:'';};   // the rented home from the tenant's address
  const searched=active.filter(t=>!q||`${t.name} ${t.email} ${t.phone} ${homeName(t)}`.toLowerCase().includes(q));
- const homeOf=t=>{const cs=(window.contractsOfTenant?contractsOfTenant(t.id):rows('contracts').filter(c=>c.tenant_id===t.id));return cs.find(c=>['active','notice given'].includes(c.status)&&!(c.end_date&&c.end_date<today()))||cs[0];};
- const openOf=t=>{const mine=new Set((window.contractsOfTenant?contractsOfTenant(t.id):[]).map(c=>c.id));return rows('invoices').filter(i=>(mine.has(i.contract_id)||contract(i.contract_id).tenant_id===t.id)&&i.released_at&&balance(i)>0).reduce((s,i)=>{const own=window.personBill?personBill(i,t.id):null;return s+(own?own.open:balance(i));},0);};
+ const mineOf=t=>window.contractsOfTenant?contractsOfTenant(t.id):rows('contracts').filter(c=>c.tenant_id===t.id);
+ const homeOf=t=>{const cs=mineOf(t);return cs.find(c=>['active','notice given'].includes(c.status)&&!(c.end_date&&c.end_date<today()))||cs[0];};
+ const billsOf=t=>{const mine=new Set(mineOf(t).map(c=>c.id));return rows('invoices').filter(i=>(mine.has(i.contract_id)||contract(i.contract_id).tenant_id===t.id)&&i.released_at).map(i=>{const own=window.personBill?personBill(i,t.id):null;return {i,open:own?own.open:balance(i)};}).filter(x=>x.open>0);};
+ const openOf=t=>billsOf(t).reduce((s,x)=>s+x.open,0);
+ const lateOf=t=>billsOf(t).filter(x=>x.i.due_date<lateFrom()).reduce((s,x)=>s+x.open,0);
  const canInvite=['admin','manager','property','landlord'].includes(company().role);
- const portalOf=t=>{const a=rows('portal_accounts').find(a=>a.tenant_id===t.id);if(a)return badge(a.enabled?'Portal active':'Paused',a.enabled?'green':'amber');
+ const acc=t=>rows('portal_accounts').find(a=>a.tenant_id===t.id);
+ const portalOn=t=>{const a=acc(t);return !!(a&&a.enabled);};
+ const portalOf=t=>{const a=acc(t);if(a)return a.enabled?`<span class="tl-portal ok"><span aria-hidden="true">✓</span><span>${e('Active')}</span></span>`:`<span class="tl-portal warn"><span aria-hidden="true">⏸</span><span>${e('Paused')}</span></span>`;
   const inv=pendingInvite('tenant',t.id);
-  if(inv)return `${badge('Invited','amber')}<small>${inviteMailText(inv)}</small>${canInvite?`<button type="button" class="button link" data-action="invite-view" data-id="${t.id}">View link</button>`:''}`;
-  return `${badge('No portal login','gray')}${canInvite&&t.email?`<button type="button" class="button link" data-action="invite" data-id="${t.id}">Invite</button>`:''}`;};
- const bankOf=t=>{const n=rows('tenant_bank_accounts').filter(b=>b.tenant_id===t.id).length;return n?badge(`${n} bank account${n===1?'':'s'}`,'blue'):'<span class="muted">No IBAN</span>';};
- const openCell=t=>{const open=openOf(t);return open?`<strong class="late-text">${money(open)}</strong>`:'<span class="muted">Nothing open</span>';};
- // optional filters; the list always starts with every tenant
- const hasContract=t=>(window.contractsOfTenant?contractsOfTenant(t.id):rows('contracts').filter(c=>c.tenant_id===t.id)).some(c=>!['ended','cancelled'].includes(c.status)&&!(c.end_date&&c.end_date<today()));
- const TF={all:['All',()=>true],contract:['With contract',hasContract],nocontract:['No contract',t=>!hasContract(t)],open:['Open balance',t=>openOf(t)>0],
-  noportal:['No portal login',t=>!rows('portal_accounts').some(a=>a.tenant_id===t.id)],noiban:['No IBAN',t=>!rows('tenant_bank_accounts').some(b=>b.tenant_id===t.id)]};
- if(!money_)delete TF.open;
+  if(inv)return `<span class="tl-portal warn"><span aria-hidden="true">✉</span><span>${e('Invited')}</span></span><small>${inviteMailText(inv)}</small>${canInvite?`<button type="button" class="button link" data-action="invite-view" data-id="${t.id}">View link</button>`:''}`;
+  return `<span class="tl-portal off"><span aria-hidden="true">⊘</span><span>${e('Not activated')}</span></span>${canInvite&&t.email?`<button type="button" class="button link" data-action="invite" data-id="${t.id}">Invite</button>`:''}`;};
+ const hasIban=t=>rows('tenant_bank_accounts').some(b=>b.tenant_id===t.id);
+ const hasContract=t=>mineOf(t).some(c=>!['ended','cancelled'].includes(c.status)&&!(c.end_date&&c.end_date<today()));
+ const payOf=t=>{if(!money_)return '<span class="muted">—</span>';const late=lateOf(t),open=openOf(t);
+  if(late)return `<span class="tl-pay red"><span>${e('Arrears')}</span></span><small translate="no">${money(open)}</small>`;
+  if(open)return `<span class="tl-pay amber"><span>${e('To pay')}</span></span><small translate="no">${money(open)}</small>`;
+  return hasContract(t)?`<span class="tl-pay green"><span>${e('On time')}</span></span>`:'<span class="muted">—</span>';};
+ // tabs, and the "to check" box (each line filters the list)
+ const TF={all:['All',()=>true],contract:['Active',hasContract],nocontract:['Without contract',t=>!hasContract(t)],...(money_?{open:['Arrears',t=>lateOf(t)>0]}:{}),noportal:['Without portal',t=>!portalOn(t)],
+  noemail:['Missing email',t=>!String(t.email||'').trim()],noiban:['No IBAN',t=>!hasIban(t)]};
+ const TABS=['all','contract','nocontract','open','noportal'].filter(k=>TF[k]);
  const tf=TF[state.tenantListFilter]?state.tenantListFilter:'all';
  const found=searched.filter(TF[tf][1]),list=window.orderHouseholds?orderHouseholds(found):found;
- const chips=`<div class="filters tf-chips">${Object.entries(TF).map(([k,[l,fn]])=>`<button type="button" class="filter-button ${tf===k?'active':''}" data-tl-chip="${k}">${e(l)} <span>${searched.filter(fn).length}</span></button>`).join('')}</div>`;
- // a household (a tenant and the partner / co-tenants who rent with them) is one row: the home once, each person's own details under each other
+ const tabs=`<div class="tl-tabs" role="tablist">${TABS.map(k=>`<button type="button" role="tab" aria-selected="${tf===k}" class="tl-tab${tf===k?' on':''}" data-tl-chip="${k}"><span>${e(TF[k][0])}</span><span class="tl-n" translate="no">${searched.filter(TF[k][1]).length}</span></button>`).join('')}</div>`;
+ const checks=[['noemail','message','Missing email'],['noiban','wallet','No IBAN'],['noportal','users','Portal not activated']].map(([k,ic,l])=>[k,ic,l,active.filter(TF[k][1]).length]);
+ const checkBox=`<aside class="tl-check"><header><span class="kcard-icon">${icon('clipboard')}</span><div><h2>${e('To check')}</h2><p>${e('Points that need attention for tenants.')}</p></div></header>
+  ${checks.map(([k,ic,l,n])=>`<button type="button" class="tl-check-row${tf===k?' on':''}" data-tl-chip="${k}">${icon(ic)}<span>${e(l)}</span><span class="tl-n ${n?'hot':''}" translate="no">${n}</span><span class="tl-go" aria-hidden="true">→</span></button>`).join('')}</aside>`;
+ // a household (a tenant and the partner / co-tenants who rent with them) is one row
  const households=[];
  for(const t of list){const m=window.householdMain?householdMain(t):null,g=m&&households.find(h=>h[0].id===m);if(g)g.push(t);else households.push([t]);}
- const body=households.map(g=>{
+ const size=[10,25,50,100].includes(state.tenantSize)?state.tenantSize:10,pages=Math.max(1,Math.ceil(households.length/size));
+ const key_=`${q}|${tf}`;if(state.tenantKey!==key_){state.tenantKey=key_;state.tenantPage=1;}
+ const pg=Math.min(Math.max(1,state.tenantPage||1),pages);state.tenantPage=pg;
+ const first=(pg-1)*size,shown=households.slice(first,first+size);
+ const contractCell=c=>{if(!c)return `<span class="tl-ic">${icon('calendar')}</span><span><span class="badge gray">${e('Without contract')}</span></span>`;
+  const st=c.end_date&&c.end_date<today()?['Ended','gray']:c.status==='notice given'?['Notice given','amber']:c.start_date>today()?['Starts later','blue']:['Active','green'];
+  return `<span class="tl-ic">${icon('calendar')}</span><span><span class="tl-dates"><span translate="no">${dateLabel(c.start_date)}</span> – ${c.end_date?`<span translate="no">${dateLabel(c.end_date)}</span>`:`<span>${e('indefinite')}</span>`}</span><span class="badge ${st[1]}">${e(st[0])}</span></span>`;};
+ const homeCell=(t,c)=>{const p=c?propertyFor(c.id):null;
+  if(p&&p.id)return `<span class="tl-ic">${icon('home')}</span><span><strong>${e(p.address||p.name)}</strong><small>${e(p.city||'')}</small></span>`;
+  return homeName(t)?`<span class="tl-ic">${icon('home')}</span><span><strong>${e(homeName(t))}</strong><small>${e('No contract yet')}</small></span>`:'<span class="muted">No home yet</span>';};
+ const body=shown.map(g=>{
   const t=g[0],c=homeOf(t),r=c?rentFor(c.id):{},total=(r.basic_cents||0)+(r.service_cents||0);
-  if(g.length===1){const main=window.householdMain?householdMain(t):null;
-   return [`<div class="${main?'co-row':''}"><button type="button" class="tenant-link" data-tenant="${t.id}">${tenantCell(t)}</button>${main?`<small class="co-with">Co-tenant · with ${e(byId('tenants',main).name)}</small>`:''}</div>`,c?`<strong>${e(propertyFor(c.id).name)}</strong><small>${e(c.status)}${c.tenant_id!==t.id?' · co-tenant':''}</small>`:homeName(t)?`<strong>${e(homeName(t))}</strong><small>No contract yet</small>`:'<span class="muted">No home yet</span>',
-    c?`<span class="amount">${money(total)}</span>${window.partOfRent&&partOfRent(c.id,t.id,total)!=null?`<small>own part ${money(partOfRent(c.id,t.id,total))}</small>`:''}`:'—',c?nextCell(c.id):'—',...(money_?[openCell(t)]:[]),portalOf(t),bankOf(t),
-    `<button type="button" class="button small" data-tenant="${t.id}">Open</button>`];}
-  const stack=f=>`<div class="hh-stack">${g.map(x=>`<div class="hh-line">${f(x)}</div>`).join('')}</div>`;
+  const stack=f=>g.length===1?f(t):`<div class="hh-stack">${g.map(x=>`<div class="hh-line">${f(x)}</div>`).join('')}</div>`;
+  const main=g.length===1&&window.householdMain?householdMain(t):null;
   const role=x=>c&&c.tenant_id===x.id?'Main tenant':(x.id===t.id?'Main tenant':'Co-tenant');
-  const parts=c&&window.partOfRent?g.map(x=>[x,partOfRent(c.id,x.id,total)]).filter(([,v])=>v!=null):[];
-  return [stack(x=>`<button type="button" class="tenant-link" data-tenant="${x.id}">${tenantCell(x)}</button><small class="co-with">${role(x)}</small>`),
-   c?`<strong>${e(propertyFor(c.id).name)}</strong><small>${e(c.status)} · shared by ${g.length}</small>`:homeName(t)?`<strong>${e(homeName(t))}</strong><small>No contract yet · household of ${g.length}</small>`:'<span class="muted">No home yet</span><small>household of '+g.length+'</small>',
-   c?`<span class="amount">${money(total)}</span>${parts.length?`<small>${parts.map(([x,v])=>`${e(x.name.split(' ')[0])} ${money(v)}`).join(' · ')}</small>`:'<small>not split</small>'}`:'—',
-   c?nextCell(c.id):'—',...(money_?[stack(x=>`<span class="hh-who">${e(x.name.split(' ')[0])}</span>${openCell(x)}`)]:[]),stack(portalOf),stack(bankOf),
-   stack(x=>`<button type="button" class="button small" data-tenant="${x.id}">Open ${e(x.name.split(' ')[0])}</button>`)];
+  const parts=g.length>1&&c&&window.partOfRent?g.map(x=>[x,partOfRent(c.id,x.id,total)]).filter(([,v])=>v!=null):[];
+  return [stack(x=>`<button type="button" class="tenant-link" data-tenant="${x.id}">${tenantCell(x)}</button>${g.length>1?`<small class="co-with">${e(role(x))}</small>`:main?`<small class="co-with">Co-tenant · with ${e(byId('tenants',main).name)}</small>`:''}`),
+   `<div class="tl-cell">${homeCell(t,c)}</div>`,`<div class="tl-cell">${contractCell(c)}</div>`,
+   c?`<span class="amount">${money(total)}</span>${parts.length?`<small>${parts.map(([x,v])=>`${e(x.name.split(' ')[0])} ${money(v)}`).join(' · ')}</small>`:g.length===1&&window.partOfRent&&partOfRent(c.id,t.id,total)!=null?`<small>own part ${money(partOfRent(c.id,t.id,total))}</small>`:''}`:'—',
+   stack(payOf),stack(portalOf),
+   `<button type="button" class="hl-more" data-tenant="${t.id}" aria-label="${e(T('Open')+' '+t.name)}" title="${e('Open')}">${icon('more')}</button>`];
  });
- const search=`<div class="toolbar tl-toolbar"><input type="search" id="tenant-search" class="tenant-search" placeholder="Search by name, email, phone or address" value="${e(state.tenantSearch||'')}" aria-label="Search tenants"><span class="result-count">${list.length} of ${active.length} tenants</span></div><div class="tl-chips">${chips}</div>`;
- return heading('Your tenants','Click a tenant to see everything about them: tenancies, invoices, payments and how they paid, bank accounts, requests and documents.',button('Add tenant','form','data-kind="tenants"','primary'),'TENANTS')
-  +panel('Tenants',`${active.length} people in this company`,search+table(['Tenant','Home','Rent / month','Next payment',...(money_?['Open balance']:[]),'Portal','Bank account',''],body,active.length?'No tenant matches this search or filter.':'No tenants yet. Add the first one.')).replace('<section class="panel">','<section class="panel no-table-filter">')
-;
+ const pageList=(cur,n)=>{const out=[];for(let i=1;i<=n;i++)if(i===1||i===n||Math.abs(i-cur)<=1){if(out.length&&i-out[out.length-1]>1)out.push('…');out.push(i);}return out;};
+ const pager=`<div class="hl-pager2"><span class="result-count">${e(T(`${households.length?first+1:0}–${first+shown.length} of ${households.length} tenants`))}</span><div class="hl-pages">${pages>1?`<button type="button" class="hl-pg" data-tl-page="${pg-1}" ${pg<=1?'disabled':''} aria-label="${e('Previous')}">‹</button>${pageList(pg,pages).map(p=>p==='…'?'<span class="hl-gap" aria-hidden="true">…</span>':`<button type="button" class="hl-pg${p===pg?' on':''}" data-tl-page="${p}" translate="no" ${p===pg?'aria-current="page"':''}>${p}</button>`).join('')}<button type="button" class="hl-pg" data-tl-page="${pg+1}" ${pg>=pages?'disabled':''} aria-label="${e('Next')}">›</button>`:''}
+  <label class="hl-size"><span>Show</span><select data-tl-size aria-label="${e('Rows per page')}">${[10,25,50,100].map(n=>`<option value="${n}" ${n===size?'selected':''}>${e(T(`${n} per page`))}</option>`).join('')}</select></label></div></div>`;
+ const search=`<div class="tl-bar"><label class="hl-search">${icon('search')}<input type="search" id="tenant-search" class="tenant-search" placeholder="Search by name, email, home or address…" value="${e(state.tenantSearch||'')}" aria-label="Search tenants"></label>${button('Add tenant','form','data-kind="tenants"','primary')}</div>`;
+ const tableHtml=table(['Tenant','Home','Contract','Rent p/m','Payment status','Portal','Action'],body,active.length?'No tenant matches this search or filter.':'No tenants yet. Add the first one.');
+ return `<div class="tl-top"><div>${heading('Tenants','Overview of all tenants, their contracts, payment status and portal access.','',company().name||'TENANTS')}${tabs}</div>${checkBox}</div>`
+  +`<section class="panel no-table-filter tl-panel">${search}${tableHtml}${households.length?pager:''}</section>`;
 }
 function contractsPage(){
  const key='contracts',f=state.contractFilter||'all',per=periodRange(key),now=today();
