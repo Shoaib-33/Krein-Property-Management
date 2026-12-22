@@ -483,3 +483,7 @@ header .st-go{flex:none;border:0;padding:4px 0;min-width:0}
 .st-switch.on{background:#1f8a6d}.st-switch.on span{transform:translateX(18px)}.st-switch:disabled{opacity:.6;cursor:wait}
 .st-all{margin:6px 0 14px;font-size:18px}
 @media(max-width:1100px){.st-card,.st-company,.st-users,.st-auto,.st-docs{grid-column:span 12}}
+
+/* Top bar: a long page name (or a browser translation of it) shortens with … instead of pushing NL/EN off the screen */
+.topbar .breadcrumb{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.topbar .lang-switch,.topbar .date-pill,.topbar [data-action=notifications]{flex:none}
