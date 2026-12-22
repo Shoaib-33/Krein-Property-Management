@@ -107,7 +107,7 @@ class WorkAiTests(unittest.TestCase):
     def test_a_question_gets_an_answer_without_a_draft_and_open_work_is_shown(self):
         self.client.post('/api/team-tasks', json={'company_id': 1, 'title': 'Order new keys', 'assignee_id': self.people[0]['id']})
         r, seen = self.ask({'reply': 'One task is open.', 'repair': None, 'task': None}, message='What is still open?')
-        self.assertEqual(r.json(), {'reply': 'One task is open.', 'repair': None, 'task': None})
+        self.assertEqual(r.json(), {'reply': 'One task is open.', 'repair': None, 'task': None, 'model': 'google/gemini-2.5-flash'})
         self.assertIn('Order new keys', seen['system'])
         r, _ = self.ask('not json at all')
         self.assertEqual((r.json()['repair'], r.json()['task']), (None, None))
@@ -124,6 +124,7 @@ class WorkAiTests(unittest.TestCase):
         t = r.json()['task']
         me = next(p['id'] for p in self.people if p['name'] == self.client.get('/api/me').json()['name'])
         self.assertEqual((t['due_date'], t['assignee_id']), (friday.isoformat(), me))
+        self.assertEqual(r.json()['reply'], 'Here is the task. Check it below and save it.')   # not the AI's sentence with its wrong day
         r, _ = self.ask({'reply': 'ok', 'task': {'title': 'Ik heb een vraag', 'assignee_id': None}}, message='Ik heb een vraag over de sleutels')
         self.assertIsNone(r.json()['task']['assignee_id'])
         r, _ = self.ask({'reply': 'ok', 'repair': {'title': 'Gaslucht', 'property_id': self.home['id'], 'category': 'Electrical', 'urgency': 'Urgent'}},

@@ -49,7 +49,8 @@ Rules:
   "voor vrijdag" or "uiterlijk vrijdag" all mean the due date is that Friday itself. No day given: "due_date" is "".
 - "me" or "I" means {me_name} (id {me_id}). Pick the team member and the home only from the lists below, by their id. If a name or address
   fits more than one, leave it null and ask which one in "reply". A repair needs a home: if none is given, ask for it in "reply" and still fill the repair.
-- "reply" for a draft says in one sentence what you filled in, so they can check it before saving.
+- "reply" for a draft says in one sentence what you filled in, so they can check it before saving. Do not put a date in that
+  sentence: the draft shows it.
 
 Team: {team}
 Homes (id: name): {homes}
@@ -148,7 +149,9 @@ def ask(data: dict, user=Depends(current_user)):
     model = os.environ.get('KREIN_WORK_AI_MODEL', MODEL).strip() or MODEL
     reply = _complete(system, history, _mask(message), model=model, max_tokens=1500)
     if not reply and os.environ.get('OPENROUTER_API_KEY', '').strip():   # that model did not answer: the portal's usual one
-        reply = _complete(system, history, _mask(message))
+        reply, model = _complete(system, history, _mask(message)), 'usual'
+    elif not os.environ.get('OPENROUTER_API_KEY', '').strip():
+        model = "gemini"
     if not reply:
         raise HTTPException(502, 'The AI did not answer. Try again in a moment.')
     found = re.search(r'\{.*\}', reply, re.S)
@@ -168,6 +171,7 @@ def ask(data: dict, user=Depends(current_user)):
         day = weekday_date(message, today)
         if day and (not task['due_date'] or date.fromisoformat(task['due_date']).weekday() != date.fromisoformat(day).weekday()):
             task['due_date'] = day
+            parsed['reply'] = 'Here is the task. Check it below and save it.'   # the AI's sentence may name its wrong day
         if not task['assignee_id'] and me and ME.search(message):
             task['assignee_id'] = me['id']
     if repair:
@@ -177,4 +181,4 @@ def ask(data: dict, user=Depends(current_user)):
         task['assignee_name'] = next((p['name'] for p in people if p['id'] == task['assignee_id']), '')
     text = _text(parsed.get('reply'), 800) or (reply[:800] if not found else '')
     return {'reply': text or ('Here is the draft. Check it and save it.' if repair or task else 'Sorry, I could not work that out. Try saying it another way.'),
-            'repair': repair, 'task': task}
+            'repair': repair, 'task': task, 'model': model}
