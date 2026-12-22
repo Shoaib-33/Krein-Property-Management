@@ -159,7 +159,8 @@
       log.push({role: 'bot', text: data.reply});
     } catch (err) {
       typing.remove();
-      addBubble('bot', err.message === 'signed-out' ? 'Please sign in first.' : (err.message || 'Something went wrong. Please try again.'));
+      const row = addBubble('bot', err.message === 'signed-out' ? 'Please sign in first.' : (err.message || 'Something went wrong. Please try again.'));
+      if (fallback) offerManager(row);   // the chat is down: the tenant can still make a request
     }
     busy = false; ui.send.disabled = false; ui.input.focus();
   }
