@@ -401,3 +401,4 @@ th.hl-act,td.hl-act{text-align:right;width:60px}
 .tl-panel .tl-dates{white-space:normal}.tl-panel td:nth-child(3){max-width:170px}.tl-panel td:first-child{max-width:210px}
 .ct-panel .hl-type{white-space:normal;text-align:center}.ct-panel td:nth-child(3){max-width:110px}
 .tl-panel td:first-child{max-width:195px}
+.tl-panel .tenant-cell>div{min-width:0}.tl-panel .tenant-cell small,.tl-panel .tenant-cell strong{white-space:normal;overflow-wrap:anywhere;word-break:normal}

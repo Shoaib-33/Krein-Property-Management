@@ -30,44 +30,105 @@
   const homeName = r => (propertyFor(r.contract_id) || {}).name || '';
   const NEXT = {new: ['work', 'Start'], work: ['done', 'Mark done'], tenant: ['work', 'Continue'], contractor: ['done', 'Mark done']};
 
+  const T = s => (window.kreinT ? window.kreinT(s) : s);
+  const PRIO = r => r.urgency === 'Emergency' ? ['Emergency', 'red', 'high'] : r.urgency === 'Urgent' ? ['High priority', 'red', 'high'] : ['Normal priority', 'amber', 'normal'];
+  const COL_IC = {new: 'file', work: 'wrench', tenant: 'users', contractor: 'clock', done: 'check'};
+  const address = r => { const p = propertyFor(r.contract_id) || {}; return [p.address || p.name, p.city].filter(Boolean).join(', '); };
+  const dueOf = r => String(visit(r) || r.due_date || '').slice(0, 10);
+
   function card(r, col) {
     const asked = r.status === 'requested';
     const late = !['done', 'closed'].includes(r.status) && !asked && r.due_date && r.due_date < todayS();
     const nNotes = notes(r).length, nFiles = fileIds(r).length;
-    const person = who(r), appt = visit(r);
+    const person = who(r), appt = visit(r), pr = PRIO(r);
     const next = NEXT[col];
     const meta = [
-      appt ? `<span class="rb-meta">${icon('calendar')}${e(when(appt))}</span>` : '',
-      person ? `<span class="rb-meta">${icon('wrench')}${e(person)}</span>` : '',
       nNotes ? `<span class="rb-meta">${icon('message')}Internal notes: ${nNotes}</span>` : '',
       nFiles ? `<span class="rb-meta">${icon('file')}Files: ${nFiles}</span>` : '',
     ].join('');
+    const date = col === 'done' ? (r.completed_at || r.reported_on) : appt || r.due_date || r.reported_on;
+    const dateTxt = col === 'done' ? 'Finished on' : appt ? 'Appointment' : r.due_date ? 'Resolve by' : 'Reported';
+    const pill = col === 'done' ? `<span class="rb-prio p-green"><span aria-hidden="true">✓</span><span>${e('Finished')}</span></span>`
+      : `<span class="rb-prio p-${pr[1]}"><span aria-hidden="true">${pr[2] === 'high' ? '⚠' : '△'}</span><span>${e(pr[0])}</span></span>`;
     const foot = asked
-      ? `<span class="badge amber">Waiting for your approval</span><span>${actionBtn('Decline', 'repair-decline', r.id)}${actionBtn('Approve', 'repair-approve', r.id, 'primary')}</span>`
-      : `<small class="${late ? 'late-text' : ''}">${col === 'done' ? 'Finished on ' + e(day(r.completed_at || r.reported_on)) : r.due_date ? 'Resolve by ' + e(day(r.due_date)) : ''}</small><span>${actionBtn('Open', 'repair-detail', r.id)}${next && canMove() ? `<button type="button" class="button small primary" data-rb-move="${next[0]}" data-id="${r.id}">${e(next[1])} ${icon('arrow')}</button>` : ''}</span>`;
+      ? `<div class="repair-card-footer"><span class="badge amber">Waiting for your approval</span><span>${actionBtn('Decline', 'repair-decline', r.id)}${actionBtn('Approve', 'repair-approve', r.id, 'primary')}</span></div>`
+      : `<div class="rb-foot"><span class="rb-person">${person ? `<span class="hl-ini">${e(initials(person))}</span><span>${e(person)}</span>` : `<span class="muted">${e('Nobody assigned')}</span>`}</span>
+        <span class="rb-btns">${next && canMove() ? `<button type="button" class="button small" data-rb-move="${next[0]}" data-id="${r.id}">${e(next[1])}</button>` : ''}<button type="button" class="hl-more" data-action="repair-detail" data-id="${r.id}" aria-label="${e(T('Open') + ' ' + r.title)}" title="${e('Open')}">${icon('more')}</button></span></div>`;
     return `<article class="repair-card rb-card${late ? ' rb-late' : ''}" data-rb-card="${r.id}" ${!asked && canMove() ? 'draggable="true"' : ''}>
-      <div class="actions">${badge(r.urgency === 'Routine' ? 'Normal' : r.urgency, r.urgency === 'Emergency' ? 'red' : r.urgency === 'Urgent' ? 'amber' : 'gray')}${badge(r.category, 'gray')}${r.status === 'waiting' ? badge('waiting', 'amber') : ''}${r.status === 'reopened' ? badge('reopened', 'amber') : ''}</div>
-      <h3>${e(r.title)}</h3><p>${e(homeName(r))}<br>${e((tenantFor(r.contract_id) || {}).name || '')}</p>
-      ${meta ? `<div class="rb-metas">${meta}</div>` : ''}<div class="repair-card-footer">${foot}</div></article>`;
+      <p class="rb-home">${icon('home')}<span>${e(address(r))}</span></p>
+      <h3>${e(r.title)}</h3>
+      <div class="rb-pills">${pill}<span class="rb-cat">${e(r.category)}</span>${r.status === 'reopened' ? badge('reopened', 'amber') : ''}</div>
+      <p class="rb-date${late ? ' late-text' : ''}">${icon('calendar')}<span><span>${e(dateTxt)}</span> <span translate="no">${e(col === 'done' ? day(date) : when(date))}</span></span></p>
+      ${meta ? `<div class="rb-metas">${meta}</div>` : ''}${foot}</article>`;
   }
 
   repairsPage = () => {
-    const since = addDays(todayS(), -30);
+    const since = addDays(todayS(), -30), week = addDays(todayS(), 7), month = addDays(todayS(), 31);
     const all = rows('repairs').filter(r => r.review !== 'declined' && !['cancelled', 'declined'].includes(r.status));
+    const open = all.filter(r => colOf(r) && colOf(r) !== 'done');
+    const f = state.rbf || (state.rbf = {prio: '', status: '', cat: '', who: '', due: ''});
+    const pass = r => (!f.prio || PRIO(r)[2] === f.prio || (f.prio === 'emergency' && r.urgency === 'Emergency'))
+      && (!f.status || colOf(r) === f.status) && (!f.cat || r.category === f.cat) && (!f.who || who(r) === f.who)
+      && (!f.due || (colOf(r) !== 'done' && (f.due === 'late' ? r.due_date && r.due_date < todayS() : f.due === 'week' ? dueOf(r) && dueOf(r) <= week : f.due === 'month' ? dueOf(r) && dueOf(r) <= month : !dueOf(r))));
     const doneOld = all.filter(r => colOf(r) === 'done' && String(r.completed_at || r.reported_on || '').slice(0, 10) < since).length;
     const order = (a, b) => (b.status === 'requested') - (a.status === 'requested') || String(visit(a) || a.due_date || '').localeCompare(String(visit(b) || b.due_date || ''));
-    const cols = COLS.map(([k, title, sub]) => {
-      let list = all.filter(r => colOf(r) === k);
+    const shown = [];
+    const cols = COLS.filter(([k]) => !f.status || f.status === k).map(([k, title, sub]) => {
+      let list = all.filter(r => colOf(r) === k && pass(r));
       if (k === 'done') list = list.filter(r => String(r.completed_at || r.reported_on || '').slice(0, 10) >= since).sort((a, b) => String(b.completed_at || '').localeCompare(String(a.completed_at || '')));
       else list = list.sort(order);   // requests to approve first, then the earliest appointment or deadline
+      shown.push(...list);
       const asked = k === 'new' ? list.filter(r => r.status === 'requested').length : 0;
-      return `<section class="board-column rb-col" data-rb-col="${k}"><h3>${e(title)}<span class="muted">${list.length}</span></h3><p class="rb-sub">${e(sub)}</p>${asked ? `<p class="rb-sub"><strong>To approve: ${asked}</strong></p>` : ''}
+      return `<section class="board-column rb-col" data-rb-col="${k}"><header class="rb-head"><span class="rb-ic c-${k}">${icon(COL_IC[k])}</span><h3>${e(title)}</h3><span class="tl-n" translate="no">${list.length}</span></header><p class="rb-sub">${e(sub)}</p>${asked ? `<p class="rb-sub"><strong>To approve: ${asked}</strong></p>` : ''}
         ${list.map(r => card(r, k)).join('') || '<p class="subtitle rb-empty">Nothing here.</p>'}
         ${k === 'done' && doneOld ? `<p class="rb-sub">Older finished repairs (${doneOld}) are in the Maintenance history of each home (Maintenance tab).</p>` : ''}</section>`;
     }).join('');
-    return heading('Repair board', 'Every repair request from New to Finished. Drag a card to the next column, or use its button.', button('New repair request', 'form', 'data-kind="repairs"', 'primary'), 'MAINTENANCE')
-      + `<div class="rb"><div class="status-board">${cols}</div></div>`;
+    window.kreinRbShown = shown;
+    // the figures
+    const cases = window.kreinHomes && kreinHomes.openCases ? kreinHomes.openCases() : [];
+    const tribunal = cases.filter(k => /huurcommissie/i.test(k.kind || '')).length;
+    const insp = rows('inspections').filter(i => i.status === 'draft').length;
+    const fig = (attr, title, n, ic, tone, on) => `<button type="button" class="kcard ${tone}${on ? ' on' : ''}" ${attr}><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value"><span translate="no">${n}</span></span></span></button>`;
+    const figs = `<div class="kcards rb-figs">${fig('data-rbf-set=""', 'Open repairs', open.length, 'wrench', 'k-green', !f.prio && !f.due && !f.status && !f.cat && !f.who)}
+      ${fig('data-rbf-set="prio:high"', 'High priority', open.filter(r => PRIO(r)[2] === 'high').length, 'shield', 'k-red', f.prio === 'high')}
+      ${fig('data-rbf-set="due:week"', 'Due this week', open.filter(r => dueOf(r) && dueOf(r) <= week).length, 'calendar', 'k-amber', f.due === 'week')}
+      ${fig('data-page-go="open-work"', 'Rent tribunal', tribunal, 'chart', 'k-violet', false)}
+      ${fig('data-page-go="inspections"', 'Inspections', insp, 'search', 'k-blue', false)}</div>`;
+    const sel = (k, label, first, opts) => `<label class="hl-filter"><span>${e(label)}</span><select data-rbf="${k}" aria-label="${e(label)}"><option value="">${e(first)}</option>${opts.map(([v, t]) => `<option value="${e(v)}" ${f[k] === v ? 'selected' : ''}>${e(t)}</option>`).join('')}</select></label>`;
+    const cats = [...new Set(all.map(r => r.category).filter(Boolean))].sort();
+    const people = [...new Set(all.map(who).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const any = f.prio || f.status || f.cat || f.who || f.due;
+    const bar = `<div class="hl-filters hl-bar rb-bar">${sel('prio', 'Priority', 'All priorities', [['emergency', 'Emergency'], ['high', 'High priority'], ['normal', 'Normal priority']])}
+      ${sel('status', 'Status', 'All statuses', COLS.map(c => [c[0], c[1]]))}${sel('cat', 'Category', 'All categories', cats.map(c => [c, c]))}
+      ${sel('who', 'Employee', 'All employees', people.map(p => [p, p]))}${sel('due', 'Deadline', 'All deadlines', [['late', 'Past the deadline'], ['week', 'Within 7 days'], ['month', 'Within a month'], ['none', 'No deadline']])}
+      <button type="button" class="hl-reset" data-rbf-clear ${any ? '' : 'disabled'}><span aria-hidden="true">↺</span><span>Reset</span></button></div>`;
+    const exp = `<button type="button" class="button" data-rb-export>${icon('down')}<span>Export report</span></button>`;
+    return heading('Maintenance & tasks', 'Manage all repairs, inspections and service requests in one place. Follow the status, priority and deadline of each one.', exp + button('New repair request', 'form', 'data-kind="repairs"', 'primary'), company().name || 'MAINTENANCE')
+      + figs + bar + `<div class="rb"><div class="status-board">${cols}</div></div>`;
   };
+  document.addEventListener('change', ev => { const k = ev.target.dataset?.rbf; if (k) { (state.rbf || (state.rbf = {}))[k] = ev.target.value; render(); } });
+  document.addEventListener('click', ev => {
+    const t = ev.target;
+    if (t.closest('[data-rbf-clear]')) { state.rbf = {prio: '', status: '', cat: '', who: '', due: ''}; render(); return; }
+    const s = t.closest('[data-rbf-set]');
+    if (s) { const [k, v] = s.dataset.rbfSet.split(':'); state.rbf = {prio: '', status: '', cat: '', who: '', due: ''}; if (k) state.rbf[k] = v; render(); return; }
+    const g = t.closest('[data-page-go]');
+    if (g) { state.page = g.dataset.pageGo; render(); scrollTo(0, 0); return; }
+    if (t.closest('[data-rb-export]')) exportBoard();
+  });
+  function exportBoard() {
+    const cell = v => '"' + String(v ?? '').replace(/\s+/g, ' ').trim().replace(/"/g, '""').replace(/^([=+\-@])/, "'$1") + '"';
+    const lines = [['Home', 'Repair', 'Category', 'Priority', 'Step', 'Employee', 'Reported', 'Resolve by', 'Appointment', 'Finished on'].map(h => cell(T(h))).join(',')];
+    for (const r of window.kreinRbShown || []) {
+      const col = COLS.find(c => c[0] === colOf(r));
+      lines.push([address(r), r.title, T(r.category), T(PRIO(r)[0]), col ? T(col[1]) : r.status, who(r), String(r.reported_on || '').slice(0, 10), r.due_date || '', String(visit(r) || '').replace('T', ' '), String(r.completed_at || '').slice(0, 10)].map(cell).join(','));
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv'}));
+    a.download = 'krein-maintenance.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    toast(T(`Exported ${lines.length - 1} repairs.`));
+  }
 
   // the board uses the whole screen, like a Salesforce kanban (boss, 14-12)
   const baseShell = render;
