@@ -271,3 +271,32 @@ button.pf-card:hover{box-shadow:0 6px 18px #0d352a17}
 #modal:not(.doc-modal) .modal-body .modal-footer{position:sticky;bottom:0;z-index:3;background:#fff;padding-bottom:18px;box-shadow:0 -10px 14px -10px rgba(16,44,32,.18)}
 /* invoice list: the two buttons under each other and the email note on two lines, so every column fits (boss's screenshot 21-12) */
 [data-pager=invoices] td .actions{flex-direction:column;align-items:stretch}[data-pager=invoices] td .actions .button{justify-content:center}[data-pager=invoices] .pg-email small{white-space:normal;max-width:150px}
+/* the team's dashboard (static/home_dashboard.js, teamDash): actions today, four figures, deadlines + appointments, activity */
+.nd-today{margin-bottom:16px}.nd-today .panel-header h2,.nd-list .panel-header h2,.nd-activity .panel-header h2{display:flex;align-items:center;gap:8px}
+.nd-acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 18px 18px}
+.nd-act{display:flex;align-items:center;gap:11px;border:1px solid var(--line);background:var(--kbg);border-radius:12px;padding:12px 14px;text-align:left;color:var(--ink);min-height:62px}
+.nd-act .kcard-icon{width:36px;height:36px;background:#fff}.nd-act strong{flex:1;font-size:13.5px;line-height:1.3}.nd-act .chev{color:var(--kc);display:flex}
+.nd-act .nd-count{background:#fff;color:var(--kc);border-radius:999px;padding:2px 9px;font-weight:700;font-size:12.5px}.nd-act.is-calm{background:#f7f9f8}.nd-act:hover{border-color:var(--kc)}
+.nd-figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.nd-fig{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.nd-fig-head{display:flex;align-items:center;gap:10px}.nd-fig-head .kcard-icon{width:38px;height:38px}.nd-fig-head h3{margin:0;font-size:14px;line-height:1.3}
+.nd-fig-value{font-size:28px;font-weight:750;letter-spacing:-.02em;margin-top:4px}.nd-fig-foot{margin:0;color:var(--muted);font-size:12.5px}
+.nd-fig-link{margin-top:auto;display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);background:#fff;border-radius:9px;padding:8px 11px;color:var(--green);font-weight:650;font-size:12.5px}
+.nd-fig-link:hover{border-color:var(--green)}.nd-fig-link svg{width:14px;height:14px}
+.nd-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}.nd-two .panel{margin:0}
+.nd-list ul,.nd-activity ul{list-style:none;margin:0;padding:0 18px 14px}
+.nd-list li button{display:flex;align-items:center;gap:12px;width:100%;border:0;border-top:1px solid var(--line);background:none;padding:10px 0;text-align:left;color:var(--ink)}
+.nd-list li:first-child button{border-top:0}.nd-list li button:hover strong{color:var(--green)}
+.nd-day{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;width:44px;height:44px;border-radius:10px;background:#f1f5f3;line-height:1.1}
+.nd-day b{font-size:15px}.nd-day small{font-size:11px;color:var(--muted);text-transform:lowercase}
+.nd-line{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.nd-line strong{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nd-line small{color:var(--muted);font-size:12px;display:flex;gap:4px;align-items:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nd-line small svg{width:12px;height:12px;flex:none}
+.nd-time{flex:none;width:92px;font-size:12.5px;color:var(--muted)}
+.nd-pill,.nd-tag{flex:none;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:650;white-space:nowrap}
+.nd-pill.calm{background:#eef2f0;color:#55635d}.nd-pill.warn{background:#fcf1de;color:#a86a10}.nd-pill.hot{background:#fbe7e3;color:#b3392a}
+.nd-tag{background:#e2f3ec;color:#1f7a5f}.nd-tag.t-inspection{background:#e8f0fa;color:#3f73b3}.nd-tag.t-maintenance{background:#f1eafb;color:#7a52b8}
+.nd-activity li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 0}.nd-activity li:first-child{border-top:0}
+.nd-activity .kcard-icon{width:34px;height:34px;background:#e2f3ec;color:#1f7a5f}.nd-when{flex:none;color:var(--muted);font-size:12px}
+@media(max-width:1100px){.nd-acts,.nd-figs{grid-template-columns:repeat(2,minmax(0,1fr))}.nd-two{grid-template-columns:1fr}}
+@media(max-width:560px){.nd-acts{grid-template-columns:1fr}.nd-figs{gap:10px}.nd-fig{padding:12px}.nd-fig-head .kcard-icon{display:none}.nd-fig-value{font-size:22px}.nd-time{width:auto}.nd-when{display:none}}
+.nd-times{color:var(--muted);font-weight:600;font-size:12px}.tb-who.nd-auto{background:#eef2f0;color:#74827c}

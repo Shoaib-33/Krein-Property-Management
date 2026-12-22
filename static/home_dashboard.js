@@ -165,12 +165,97 @@
     return attentionTop() + cards + casesPanel() + `<div class="dash2">${attention}${upcoming}</div>`;
   }
 
+
+  // ---- the team's dashboard (the boss's design, "aanpassingen" 16-12-2026): actions for today, four figures, deadlines and
+  // appointments side by side, recent activity. One place per subject, so nothing shows twice. ----
+  const STAFF = ['admin', 'manager', 'property', 'finance'];
+  const nlLang = () => (window.kreinLang || document.documentElement.lang) === 'nl';
+  const fmt = (d, o) => new Intl.DateTimeFormat(nlLang() ? 'nl-NL' : 'en-GB', o).format(new Date(d + 'T12:00:00'));
+  const T = t => window.kreinT ? kreinT(t) : t;
+  const inDays = d => { const n = days(d); return n === 0 ? {t: T('Today'), c: 'warn'} : n === 1 ? {t: T('Tomorrow'), c: 'warn'} : n > 0 ? {t: T('In {0} days').replace('{0}', n), c: n <= 3 ? 'warn' : 'calm'}
+    : {t: (n === -1 ? T('1 day late') : T('{0} days late').replace('{0}', -n)), c: 'hot'}; };
+  const ACTIVITY = {contract: ['file', 'Contract'], repair: ['wrench', 'Repair'], invoice: ['wallet', 'Invoice'], payment_proof: ['wallet', 'Payment'], bank_line: ['wallet', 'Payment'],
+    document: ['folder', 'Document'], tenant: ['users', 'Tenant'], property: ['building', 'Home'], appointment: ['calendar', 'Appointment'], team_task: ['check', 'Team task'],
+    credit_note: ['wallet', 'Credit note'], mail: ['message', 'Email'], case: ['clipboard', 'Case'], inspection: ['clipboard', 'Inspection'], task: ['check', 'Task']};
+  const ACTION = {created: 'added', issued: 'made', released: 'sent', revised: 'changed', edited: 'changed', updated: 'changed', deleted: 'deleted', status_changed: 'moved',
+    approved: 'approved', paid: 'paid', uploaded: 'uploaded', ended: 'ended', matched: 'matched', confirmed: 'confirmed'};
+
+  function actSub(a) {   // a readable line: the home, repair, invoice or document it is about
+    let x = {}; try { x = typeof a.detail === 'string' ? JSON.parse(a.detail || '{}') : (a.detail || {}); } catch { x = {}; }
+    const rec = {repair: 'repairs', invoice: 'invoices', tenant: 'tenants', property: 'properties', document: 'documents', contract: 'contracts'}[a.entity];
+    const r = rec && typeof byId === 'function' ? byId(rec, a.entity_id) || {} : {};
+    const home = a.entity === 'contract' && typeof propertyFor === 'function' ? (propertyFor(a.entity_id) || {}).name : '';
+    return String(r.title || r.number || x.number || x.title || x.subject || home || r.name || x.name || '').slice(0, 90);
+  }
+
+  function teamDash() {
+    const d = figures(), role = company().role, money_ = ['admin', 'manager', 'finance'].includes(role), t = todayStr();
+    if (!cal.d) setTimeout(loadCal);
+    calItems.length = 0;
+    const toReview = rows('repairs').filter(r => r.status === 'requested');
+    const spoed = d.repairs.filter(r => ['Urgent', 'Emergency'].includes(r.urgency)).length;
+    const late = money_ ? rows('invoices').filter(i => i.released_at && i.due_date < lateFrom()).map(i => ({i, b: balance(i)})).filter(x => x.b > 0) : [];
+    const lateSum = late.reduce((n, x) => n + x.b, 0);
+    const greet = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 18 ? 'Good afternoon' : 'Good evening';
+    const H_ = heading(`${greet}, ${state.me.name.split(' ')[0]}`, 'This is your overview for today. Handle your most important tasks, keep an eye on deadlines and stay up to date with the latest activity.',
+      `${money_ ? `<a class="button" href="/api/export?company_id=${state.company}">${icon('down')}Export report</a>` : ''}${allowedPage('repairs') ? button('New repair report', 'form', 'data-kind="repairs"', 'primary') : ''}`,
+      String(company().name || '').toUpperCase());
+    // 1. actions for today
+    const act = (ic, tone, title, n, go) => `<button type="button" class="nd-act ${tone}${n ? '' : ' is-calm'}" ${goto(go)}><span class="kcard-icon">${icon(ic)}</span><strong>${e(title)}</strong>${n ? `<span class="nd-count" translate="no">${n}</span>` : ''}<span class="chev">${icon('arrow')}</span></button>`;
+    const acts = [act('wrench', 'k-violet', 'Review maintenance reports', toReview.length || d.repairs.length, {page: repairPage()}),
+      act('file', 'k-amber', 'Complete contracts', d.missing.length, {page: 'tenants', tenants: 'nocontract'}),
+      act('leaf', 'k-green', 'Register energy labels', d.noLabel.length, {homes: {missing: 'label'}}),
+      money_ ? act('wallet', 'k-red', 'Follow up rent payments', late.length, {page: 'invoices', tab: 'overdue'}) : act('clock', 'k-red', 'Finish overdue tasks', d.overdue.length, {page: 'tasks'})].join('');
+    const today_ = `<section class="panel nd-today"><div class="panel-header"><div><h2>${icon('check')} Actions today</h2><p>Tasks that need your attention today.</p></div></div><div class="nd-acts">${acts}</div></section>`;
+    // 2. four figures
+    const fig = (ic, tone, title, value, foot, link, go) => `<section class="nd-fig ${tone}"><div class="nd-fig-head"><span class="kcard-icon">${icon(ic)}</span><h3>${e(title)}</h3></div>
+      <div class="nd-fig-value" translate="no">${e(value)}</div><p class="nd-fig-foot">${foot}</p><button type="button" class="nd-fig-link" ${goto(go)}><span>${e(link)}</span> ${icon('arrow')}</button></section>`;
+    const figs = `<div class="nd-figs">${fig('wrench', 'k-violet', 'Open maintenance reports', d.repairs.length, `<span translate="no">${d.repairs.length - spoed}</span> <span>${T('regular')}</span> · <span translate="no">${spoed}</span> <span>${T('urgent')}</span>`, 'View reports', {page: repairPage()})}
+      ${fig('file', 'k-amber', 'Missing contracts', d.missing.length, `<span>${T('Tenants without a valid contract')}</span>`, 'Complete contracts', {page: 'tenants', tenants: 'nocontract'})}
+      ${fig('leaf', 'k-green', 'Missing energy labels', d.noLabel.length, `<span>${T('Homes without an energy label')}</span>`, 'Register energy labels', {homes: {missing: 'label'}})}
+      ${money_ ? fig('wallet', 'k-red', 'Rent in arrears', money(lateSum), `<span translate="no">${late.length}</span> <span>${T(late.length === 1 ? 'open payment' : 'open payments')}</span>`, 'Follow up payments', {page: 'invoices', tab: 'overdue'})
+        : fig('clock', 'k-red', 'Overdue tasks', d.overdue.length, `<span>${T('Tasks past their date')}</span>`, 'View tasks', {page: 'tasks'})}</div>`;
+    // 3. deadlines (14 days, and what is late) and this week's appointments
+    const evs = cal.d ? cal.d.events.filter(x => !x.done) : [];
+    const DEAD = ['case', 'repair', 'contract', 'contract_notice', 'indexation_letter', 'energy_label', 'task', 'invoice'];
+    const soon = addDays(t, 14), week = addDays(t, 6);
+    const deadlines = evs.filter(x => DEAD.includes(x.type) && x.date <= soon && (x.date >= t || x.late)).sort((a, b) => a.date.localeCompare(b.date));
+    const appts = evs.filter(x => ['appointment', 'inspection', 'maintenance'].includes(x.type) && x.date >= t && x.date <= week).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+    const dayBox = (x, top) => `<span class="nd-day" translate="no"><b>${e(top)}</b><small>${e(fmt(x.date, {month: 'short'}).replace('.', ''))}</small></span>`;
+    const dl = deadlines.slice(0, 5).map(x => { calItems.push(x); const p = inDays(x.date);
+      return `<li><button type="button" data-dash-cal="${calItems.length - 1}">${dayBox(x, fmt(x.date, {day: 'numeric'}))}<span class="nd-line"><strong>${e(x.title)}</strong>${x.place || x.note ? `<small>${e(x.place || x.note)}</small>` : ''}</span><span class="nd-pill ${p.c}">${e(p.t)}</span></button></li>`; }).join('');
+    const TYPE = {appointment: 'Appointment', inspection: 'Inspection', maintenance: 'Maintenance'};
+    const ap = appts.slice(0, 5).map(x => { calItems.push(x);
+      return `<li><button type="button" data-dash-cal="${calItems.length - 1}"><span class="nd-day" translate="no"><b>${e(fmt(x.date, {weekday: 'short'}).replace('.', ''))}</b><small>${e(fmt(x.date, {day: 'numeric', month: 'short'}).replace('.', ''))}</small></span>
+        <span class="nd-time" translate="no">${x.time ? e(x.time + (x.end_time ? ' – ' + x.end_time : '')) : ''}</span><span class="nd-line"><strong>${e(x.title)}</strong>${x.place ? `<small>${icon('home')} ${e(x.place)}</small>` : ''}</span><span class="nd-tag t-${e(x.type)}">${e(T(TYPE[x.type] || 'Appointment'))}</span></button></li>`; }).join('');
+    const cal_ = allowedPage('calendar');
+    const side = (ic, title, sub, list, more, none) => `<section class="panel nd-list"><div class="panel-header"><div><h2>${icon(ic)} ${e(title)}</h2><p>${e(sub)}</p></div>${cal_ ? `<button type="button" class="button link" ${goto({page: 'calendar'})}>${e(more)} ${icon('arrow')}</button>` : ''}</div>
+      ${list ? `<ul>${list}</ul>` : `<p class="dash-ok">${e(cal.d ? none : 'Loading…')}</p>`}</section>`;
+    const two = `<div class="nd-two">${side('calendar', 'Upcoming deadlines', 'Important dates in the coming 14 days.', dl, 'All deadlines', 'Nothing due in the next 14 days.')}
+      ${side('calendar', 'Appointments this week', 'Planned appointments and visits.', ap, 'All appointments', 'No appointments in the coming 7 days.')}</div>`;
+    // 4. recent activity (admins and managers have the log)
+    // the same action on several records in a row (e.g. the monthly invoices) is one line with a count
+    const log = [];
+    for (const a of rows('audit').filter(a => !['viewed', 'downloaded', 'signed_in', 'exported'].includes(a.action) && ACTIVITY[a.entity]).slice(0, 120)) {
+      const last = log[log.length - 1];
+      if (last && last.entity === a.entity && last.action === a.action && last.user_name === a.user_name && String(last.created_at).slice(0, 13) === String(a.created_at).slice(0, 13)) { last.n += 1; continue; }
+      if (log.length === 5) break;
+      log.push({...a, n: 1});
+    }
+    const when = a => { const dd = String(a.created_at).slice(0, 10), tm = String(a.created_at).slice(11, 16); return (dd === t ? T('Today') : dd === addDays(t, -1) ? T('Yesterday') : dateLabel(dd)) + (tm ? ', ' + tm : ''); };
+    const activity = log.length ? `<section class="panel nd-activity"><div class="panel-header"><div><h2>${icon('clock')} Recent activity</h2><p>The latest updates in your property management.</p></div>${allowedPage('reports') ? `<button type="button" class="button link" ${goto({page: 'reports'})}>Full activity ${icon('arrow')}</button>` : ''}</div>
+      <ul>${log.map(a => { const [ic, label] = ACTIVITY[a.entity]; const verb = ACTION[a.action] || String(a.action).replaceAll('_', ' ');
+        return `<li><span class="kcard-icon">${icon(ic)}</span><span class="nd-line"><strong><span>${e(T(label))}</span> <span>${e(T(verb))}</span>${a.n > 1 ? ` <span class="nd-times" translate="no">×${a.n}</span>` : ''}</strong>${actSub(a) ? `<small>${e(a.n > 1 ? actSub(a) + ' …' : actSub(a))}</small>` : ''}</span><span class="nd-when" translate="no">${e(when(a))}</span>${a.user_name ? `<span class="tb-who" title="${e(a.user_name)}" translate="no">${e(initials(a.user_name))}</span>` : '<span class="tb-who nd-auto" title="Automatic">A</span>'}</li>`; }).join('')}</ul></section>` : '';
+    return H_ + today_ + figs + two + activity;
+  }
+
   const baseRefresh = refresh;
   refresh = async (...a) => { const r = await baseRefresh(...a); if (state.page === 'overview') loadCal(); else cal.d = null; return r; };
   const baseRender = renderPage;
   renderPage = () => {
     let html = baseRender();
     if (state.page !== 'overview' || !state.company || !H()) return html;
+    if (STAFF.includes(company().role)) return teamDash();   // the team's dashboard; landlords keep the overview below
     const s = html.indexOf('<div class="summary-grid">');
     if (s >= 0) { const end = blockEnd(html, s); if (end > 0) html = html.slice(0, s) + html.slice(end); }
     html = html.replace(/Here(?:'|&#39;|&#x27;)s what(?:'|&#39;|&#x27;)s happening across your company today\./, 'Here is the overview of your portfolio and the most important actions.')
@@ -202,6 +287,7 @@
     }
     if (go.page && allowedPage(go.page)) {
       if (go.tenants) state.tenantPeriodFilter = go.tenants;
+      if (go.tab && window.pagerTab) window.pagerTab(go.page, go.tab);
       if (go.work && window.kreinWork) window.kreinWork.filter(go.work);
       state.page = go.page; state.filter = 'All'; state.propertyView = null; render(); scrollTo(0, 0);
     }

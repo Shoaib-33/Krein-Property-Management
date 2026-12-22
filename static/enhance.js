@@ -76,7 +76,7 @@
 
   function renderInsights() {
     const main = document.getElementById('main');
-    if (!main || state.page !== 'overview' || !state.company || document.getElementById('insights')) return;
+    if (!main || state.page !== 'overview' || !state.company || document.getElementById('insights') || main.querySelector('.nd-figs')) return;   // the team's dashboard has its own figures
     const heading = main.querySelector('.page-heading');
     if (!heading) return;
     const list = insights();
