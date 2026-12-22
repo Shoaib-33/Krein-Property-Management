@@ -150,6 +150,7 @@
       typing.remove();
       if (data.report) suggested = data.report;
       const row = addBubble('bot', data.reply, data.actions);
+      if (fallback) offerManager(row);
       if (data.ai_unavailable) {
         const note = el('small', 'hh-note-inline', 'The AI is unavailable right now, so this answer comes from the built-in guide.');
         row.firstChild.append(note);
@@ -203,12 +204,55 @@
     ui.list.scrollTop = ui.list.scrollHeight;
     ui.input.focus();
   }
+  // Tenant portal: "New message" and "New request" also start in this chat (boss, 23-12-2026: chatbot first; only when the
+  // chatbot cannot fix it, the tenant sends a message or request). After each answer the chat offers the form, filled in
+  // with what the tenant asked. Without the AI the form opens straight away.
+  let fallback = '', topic = '', since = 0;   // fallback: 'message' or 'request' while the chat stands in front of that form; topic: a quick-start subject
+  function openManagerForm(kind) {
+    const btn = document.querySelector(`[data-do="${kind}"]`);
+    if (!btn) return;
+    const asked = log.slice(since).filter(m => m.role === 'user').map(m => m.text).join('\n');
+    bypass = true;
+    try { btn.click(); } finally { bypass = false; }
+    setTimeout(() => {
+      const box = document.querySelector('#modal [name="body"]');
+      if (box && !box.value && asked) { box.value = asked; box.dispatchEvent(new Event('input', {bubbles: true})); }
+      const subj = document.querySelector('#modal [name="subject"]');
+      if (subj && !subj.value && topic) subj.value = topic;
+      topic = '';
+    }, 250);
+  }
+  function offerManager(row) {
+    const kind = fallback;
+    const bar = el('div', 'hh-actions');
+    const b = el('button', 'hh-go', (kind === 'request'
+      ? (nl() ? 'Niet opgelost? Stuur een verzoek' : 'Not solved? Send a request')
+      : (nl() ? 'Niet opgelost? Stuur uw beheerder een bericht' : 'Not solved? Message your manager')) + ' →');
+    b.type = 'button';
+    b.addEventListener('click', () => { fallback = ''; close(); openManagerForm(kind); });
+    bar.append(b);
+    row.firstChild.append(bar);
+    ui.list.scrollTop = ui.list.scrollHeight;
+  }
+  async function startManagerChat(kind) {
+    await open();
+    if (!info || !info.ai) { ui.panel.classList.remove('open'); ui.launcher.classList.remove('open'); openManagerForm(kind); return; }
+    fallback = kind; since = log.length;
+    addBubble('bot', nl()
+      ? 'Waar gaat uw vraag over? Veel vragen beantwoord ik meteen. Lukt dat niet, dan stuurt u daarna met één klik uw ' + (kind === 'request' ? 'verzoek' : 'bericht') + ' naar uw beheerder.'
+      : 'What is your question about? I can answer many questions right away. If I cannot help, you send your ' + (kind === 'request' ? 'request' : 'message') + ' to your manager with one click.');
+    ui.chips.hidden = true;
+    ui.input.focus();
+  }
   document.addEventListener('click', ev => {
     if (portal !== 'tenant' || bypass) return;
-    const b = ev.target.closest && ev.target.closest('[data-do="repair"]');
+    const b = ev.target.closest && ev.target.closest('[data-do="repair"],[data-do="message"],[data-do="request"],[data-topic]');
     if (!b || b.closest('.hh-wrap') || b.closest('#modal')) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
-    startRepairChat();
+    // quick-start chips on Messages ("Repair", "Rent or invoice", ...) open the message form with that subject
+    if (b.hasAttribute('data-topic')) topic = b.dataset.topic === 'Something else' ? '' : b.dataset.topic;
+    const kind = b.getAttribute('data-do') || 'message';
+    if (kind === 'repair') { fallback = ''; startRepairChat(); } else startManagerChat(kind);
   }, true);
 
   function build() {
