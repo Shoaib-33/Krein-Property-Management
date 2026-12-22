@@ -198,11 +198,8 @@
     const row = addBubble('bot', nl()
       ? 'Wat is het probleem? Beschrijf het, of upload een foto met de fotoknop. Veel problemen zijn meteen op te lossen, zonder te wachten op een monteur.\n**Spoed of gevaar?** Bel bij brand of gaslucht eerst 112, en meld het direct.'
       : 'What is the problem? Describe it, or upload a photo with the picture button. Many problems can be solved right away, without waiting for a repairer.\n**Emergency or danger?** For fire or a gas smell call 112 first, and report it directly.');
-    const bar = el('div', 'hh-actions');
-    const skip = el('button', 'hh-go hh-skip', (nl() ? 'Overslaan, direct melden' : 'Skip, report directly') + ' →'); skip.type = 'button';
-    skip.addEventListener('click', () => { ui.panel.classList.remove('open'); ui.launcher.classList.remove('open'); openRepairForm(); });
-    bar.append(skip); row.firstChild.append(bar);
-    ui.chips.hidden = true;   // keep the question and the skip button in view
+    // no "skip, report directly": tenants try the chat first; the chat offers the repair form when it cannot solve it (boss, 22-12-2026)
+    ui.chips.hidden = true;   // keep the question in view
     ui.list.scrollTop = ui.list.scrollHeight;
     ui.input.focus();
   }
