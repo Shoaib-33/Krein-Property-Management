@@ -143,7 +143,7 @@
  function messagesPage(d){
   // a manager's answer to a request or complaint belongs to that ticket (Requests & complaints), not to the private messages
   const threads=conversationThreads((d.messages||[]).filter(m=>!/^Response:\s/.test(String(m.subject))));
-  const head='<div class="page-heading"><div><div class="eyebrow">PRIVATE MESSAGES</div><h1>Messages with your manager</h1><p class="subtitle">Pick a conversation or start a new one. Replies appear here as soon as your manager answers.</p></div><button class="button primary" data-do="message">'+ic('plus')+'New message</button></div>';
+  const head='<div class="page-heading"><div><div class="eyebrow">PRIVATE MESSAGES</div><h1>Messages with your manager</h1><p class="subtitle">Your conversations with your manager. Have a question? Ask the help chat first; it can send a request for you.</p></div><button class="button primary" data-do="message">'+ic('message')+'Ask a question</button></div>';
   const topics='<div class="topic-row"><span>Quick start:</span>'+[['Question about a repair','Repair'],['Question about my rent or an invoice','Rent or invoice'],['Question about my contract','Contract'],['Something else','Something else']].map(x=>'<button type="button" class="topic-chip" data-topic="'+safe(x[0])+'">'+safe(x[1])+'</button>').join('')+'</div>';
   if(!threads.length)return head+topics+box('Your conversations','',empty('No messages yet','Choose a quick-start topic above or write to your property manager.'));
   if(!threads.some(t=>t.id===TM.thread))TM.thread=threads[0].id;

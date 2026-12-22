@@ -204,12 +204,18 @@
     ui.list.scrollTop = ui.list.scrollHeight;
     ui.input.focus();
   }
-  // Tenant portal: "New message" and "New request" also start in this chat (boss, 23-12-2026: chatbot first; only when the
-  // chatbot cannot fix it, the tenant sends a message or request). After each answer the chat offers the form, filled in
-  // with what the tenant asked. Without the AI the form opens straight away.
-  let fallback = '', topic = '', since = 0;   // fallback: 'message' or 'request' while the chat stands in front of that form; topic: a quick-start subject
+  // Tenant portal: "Ask a question" (Messages), "New request" and the quick-start subjects also start in this chat. The boss
+  // (22 and 23-12-2026): tenants work through the chatbot; when it cannot fix the problem they make a request, and they do
+  // not send a message straight to the manager. So after each answer the chat offers the request form, filled in with what
+  // the tenant asked. Without the AI the request form opens straight away. Replies in existing conversations stay possible.
+  let fallback = '', topic = '', since = 0;   // fallback: set while the chat stands in front of the request form; topic: a quick-start subject
   function openManagerForm(kind) {
-    const btn = document.querySelector(`[data-do="${kind}"]`);
+    const here = document.querySelector('.page-heading [data-do="request"], [data-do="request"]');
+    if (!here) {   // the request button is on the Requests tab: go there first (the message form only when requests are switched off)
+      const tab = document.querySelector('.vs-btn[data-page="requests"]');
+      if (tab) { tab.click(); setTimeout(() => openManagerForm(kind), 250); return; }
+    }
+    const btn = here || document.querySelector('[data-do="message"]');
     if (!btn) return;
     const asked = log.slice(since).filter(m => m.role === 'user').map(m => m.text).join('\n');
     bypass = true;
@@ -225,9 +231,7 @@
   function offerManager(row) {
     const kind = fallback;
     const bar = el('div', 'hh-actions');
-    const b = el('button', 'hh-go', (kind === 'request'
-      ? (nl() ? 'Niet opgelost? Stuur een verzoek' : 'Not solved? Send a request')
-      : (nl() ? 'Niet opgelost? Stuur uw beheerder een bericht' : 'Not solved? Message your manager')) + ' →');
+    const b = el('button', 'hh-go', (nl() ? 'Niet opgelost? Dien een verzoek in' : 'Not solved? Make a request') + ' →');
     b.type = 'button';
     b.addEventListener('click', () => { fallback = ''; close(); openManagerForm(kind); });
     bar.append(b);
@@ -239,8 +243,8 @@
     if (!info || !info.ai) { ui.panel.classList.remove('open'); ui.launcher.classList.remove('open'); openManagerForm(kind); return; }
     fallback = kind; since = log.length;
     addBubble('bot', nl()
-      ? 'Waar gaat uw vraag over? Veel vragen beantwoord ik meteen. Lukt dat niet, dan stuurt u daarna met één klik uw ' + (kind === 'request' ? 'verzoek' : 'bericht') + ' naar uw beheerder.'
-      : 'What is your question about? I can answer many questions right away. If I cannot help, you send your ' + (kind === 'request' ? 'request' : 'message') + ' to your manager with one click.');
+      ? 'Waar gaat uw vraag over? Veel vragen beantwoord ik meteen. Lukt dat niet, dan dient u met één klik een verzoek in bij uw beheerder.'
+      : 'What is your question about? I can answer many questions right away. If I cannot help, you send a request to your manager with one click.');
     ui.chips.hidden = true;
     ui.input.focus();
   }
@@ -251,8 +255,7 @@
     ev.preventDefault(); ev.stopImmediatePropagation();
     // quick-start chips on Messages ("Repair", "Rent or invoice", ...) open the message form with that subject
     if (b.hasAttribute('data-topic')) topic = b.dataset.topic === 'Something else' ? '' : b.dataset.topic;
-    const kind = b.getAttribute('data-do') || 'message';
-    if (kind === 'repair') { fallback = ''; startRepairChat(); } else startManagerChat(kind);
+    if (b.getAttribute('data-do') === 'repair') { fallback = ''; startRepairChat(); } else startManagerChat('request');
   }, true);
 
   function build() {
