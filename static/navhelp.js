@@ -20,7 +20,7 @@
     service: ['Shared building costs and the yearly service-charge settlement.', 'Gedeelde gebouwkosten en de jaarlijkse afrekening servicekosten.'],
     rent: ['Rent history, valuations and the yearly rent increase.', 'Huurgeschiedenis, waarderingen en de jaarlijkse huurverhoging.'],
     statements: ['Monthly statements for owners: rent received minus fee and expenses.', 'Maandoverzichten voor eigenaren: ontvangen huur min vergoeding en kosten.'],
-    'portal-inbox': ['Repairs, requests and complaints from tenants. Log a repair for a tenant who phoned.', 'Reparaties, verzoeken en klachten van huurders. Leg een reparatie vast voor een huurder die belde.'],
+    'portal-inbox': ['Every message, repair, request and complaint from tenants in one list: New, Waiting for reply and Finished.', 'Alle berichten, reparaties, verzoeken en klachten van huurders in één lijst: Nieuw, Wacht op antwoord en Afgerond.'],
     'tenant-messages': ['Personal conversations between you and your tenants.', 'Persoonlijke gesprekken tussen u en uw huurders.'],
     repairs: ['All repairs on a board, with their response deadlines.', 'Alle reparaties op een bord, met hun reactietermijnen.'],
     inspections: ['Move-in, move-out and periodic inspection reports.', 'Inspectierapporten bij in- en uittrekken en periodieke inspecties.'],

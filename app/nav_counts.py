@@ -32,7 +32,15 @@ def nav_counts(company_id: int, user=Depends(current_user)):
 
         asked = [r for r in conn.execute("SELECT contract_id,urgency FROM repairs WHERE company_id=? AND status='requested'", (company_id,)) if own(r['contract_id'])]
         unanswered = [r for r in conn.execute("SELECT contract_id FROM requests WHERE company_id=? AND status='open'", (company_id,)) if own(r['contract_id'])]
-        put('portal-inbox', len(asked) + len(unanswered), any(r['urgency'] == 'Emergency' for r in asked))
+        # a tenant's message that waits for our answer: the tenant wrote last and the conversation is not resolved
+        # (a "Response: ..." thread belongs to its request, which is counted above)
+        waiting = [r for r in conn.execute(
+            "SELECT root.contract_id FROM portal_messages root "
+            "JOIN portal_messages last ON last.id=(SELECT MAX(m.id) FROM portal_messages m WHERE m.id=root.id OR m.thread_id=root.id) "
+            "LEFT JOIN thread_states st ON st.thread_id=root.id "
+            "WHERE root.company_id=? AND root.thread_id IS NULL AND root.subject NOT LIKE 'Response: %' AND COALESCE(st.status,'open')<>'resolved' "
+            "AND EXISTS (SELECT 1 FROM portal_accounts a WHERE a.user_id=last.sender_id)", (company_id,)) if own(r['contract_id'])]
+        put('portal-inbox', len(asked) + len(unanswered) + len(waiting), any(r['urgency'] == 'Emergency' for r in asked))
         proofs = [r for r in conn.execute("SELECT i.contract_id FROM payment_proofs p JOIN invoices i ON i.id=p.invoice_id WHERE i.company_id=? AND p.status='pending'", (company_id,)) if own(r['contract_id'])]
         put('payments', len(proofs))
         drafts = [r for r in conn.execute('SELECT contract_id FROM invoices WHERE company_id=? AND released_at IS NULL', (company_id,)) if own(r['contract_id'])]

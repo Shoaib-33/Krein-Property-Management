@@ -62,6 +62,16 @@ class NavCountTests(unittest.TestCase):
         self.manager.post(f'/api/repairs/{rid}/review', json={'decision': 'approve'})
         self.assertEqual(self.n('portal-inbox'), before)
 
+    def test_a_tenant_message_counts_until_the_team_answers(self):
+        before = self.n('portal-inbox')
+        r = self.tenant.post('/api/tenant/messages', data={'contract_id': self.contract, 'subject': 'Question about the bin', 'body': 'Which day is the bin collected?'})
+        self.assertEqual(r.status_code, 200, r.text)
+        mid = r.json()['id']
+        self.assertEqual(self.n('portal-inbox'), before + 1)
+        r = self.manager.post('/api/portal/messages', json={'contract_id': self.contract, 'thread_id': mid, 'body': 'On Tuesday.'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.n('portal-inbox'), before)
+
     def test_draft_invoices_count_until_they_are_sent(self):
         before = self.n('invoices')
         t = date.today().replace(day=1)
