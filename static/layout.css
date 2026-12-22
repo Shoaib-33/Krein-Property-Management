@@ -450,3 +450,36 @@ a.ov-doc:hover{border-color:#9cc9b4;background:#f7fbf9}.ov-doc.none{opacity:.7}
 .ov-body table{min-width:0;width:100%}.ov-body th,.ov-body td{white-space:normal;padding-left:10px;padding-right:10px;overflow-wrap:break-word}
 .ov-body td .ov-count,.ov-body td [translate=no]{white-space:nowrap}.ov-body td .ov-pin{align-items:flex-start}.ov-body td .ov-pin .icon{margin-top:2px}.ov-body td:last-child,.ov-body th:last-child{width:44px;padding-left:4px}
 @media(max-width:800px){.ov-body table{min-width:620px}}
+
+/* Settings overview (boss's design, 16-12-2026) */
+.st-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;margin-bottom:26px}
+.st-card{grid-column:span 6;background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 3px 12px #18352508}
+.st-company{grid-column:span 5}.st-users{grid-column:span 7}.st-auto{grid-column:span 7}.st-docs{grid-column:span 5}
+.st-card header{display:flex;gap:12px;align-items:flex-start}.st-card header>div{flex:1;min-width:0}
+.st-card h2{margin:0;font-size:16px}.st-card header p{margin:3px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45}
+.st-card .kcard-icon{width:40px;height:40px}.st-card .kcard-icon .icon{width:19px;height:19px}
+.st-card footer{margin-top:auto;display:flex;flex-wrap:wrap;gap:8px}
+.st-go{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--brand);cursor:pointer;flex:1;justify-content:space-between;min-width:180px}
+header .st-go{flex:none;border:0;padding:4px 0;min-width:0}
+.st-go .icon{width:15px;height:15px}.st-go:hover{background:#f3f8f5}
+.st-facts{margin:0;display:grid;gap:6px;font-size:13px}.st-facts div{display:flex;gap:10px}.st-facts dt{color:var(--muted);min-width:96px}.st-facts dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.st-roles{width:100%;min-width:0;border-collapse:collapse;font-size:12.5px}.st-roles td,.st-roles th{white-space:normal}.st-roles th{text-align:left;font-size:11px;color:var(--muted);font-weight:700;padding:6px 8px;background:#f3f7f5}
+.st-roles td{padding:6px 8px;border-top:1px solid var(--line)}.st-roles th:last-child,.st-roles td:last-child{text-align:right}
+.st-role{display:inline-block;border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:750;background:#eef2f0;color:#5d6d66;white-space:nowrap}
+.st-role.green{background:#e2f3ec;color:#1f7a5f}.st-role.blue{background:#e8f0fa;color:#3a6fae}.st-role.violet{background:#f1eafb;color:#6a4592}.st-role.amber{background:#fcf1de;color:#a86a0c}
+.st-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}.st-list li{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.st-list small{color:var(--muted)}.st-list b{font-weight:750}
+.st-link{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font:inherit;text-align:left;cursor:pointer;color:var(--ink)}
+.st-link>span{flex:1;display:flex;flex-direction:column}.st-link .icon{width:16px;height:16px;color:var(--muted);flex:none}.st-link:hover{background:#f3f8f5}
+.st-note{margin:0;font-size:12px;color:var(--muted);background:#f6f8f7;border-radius:9px;padding:8px 10px}
+.st-text{margin:0;font-size:13px;line-height:1.5}
+.st-big{margin:0;font-size:13px;color:var(--muted)}.st-big b{font-size:24px;color:var(--ink);margin-right:4px}
+.st-switches{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.st-switches li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:11px;padding:8px 12px}
+.st-switches li>div{flex:1;min-width:0;display:flex;flex-direction:column}.st-switches small{color:var(--muted);font-size:12px}
+.st-ic{width:30px;height:30px;border-radius:9px;background:#e2f3ec;color:#1f8a6d;display:grid;place-items:center;flex:none}.st-ic .icon{width:15px;height:15px}
+.st-switch{flex:none;width:42px;height:24px;border-radius:999px;border:0;background:#cfd8d4;position:relative;cursor:pointer;transition:background .15s}
+.st-switch span{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0003;transition:transform .15s}
+.st-switch.on{background:#1f8a6d}.st-switch.on span{transform:translateX(18px)}.st-switch:disabled{opacity:.6;cursor:wait}
+.st-all{margin:6px 0 14px;font-size:18px}
+@media(max-width:1100px){.st-card,.st-company,.st-users,.st-auto,.st-docs{grid-column:span 12}}
