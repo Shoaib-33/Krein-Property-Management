@@ -8,8 +8,10 @@ it there. Nothing is saved here.
 
 What goes to the AI: today's date, the team's names, the homes' names, and the open repairs (title, home, step, urgency)
 and open team tasks (title, person, day, home). No tenant names, rents, descriptions, notes or contact details.
-It uses the same AI connection and daily limit as the Calendar AI (app/calendar_ai.py)."""
+It uses the same AI connection and daily limit as the Calendar AI (app/calendar_ai.py), but a stronger model (MODEL below,
+Gemini 2.5 Flash through OpenRouter); when that does not answer, the portal's usual model."""
 import json
+import os
 import re
 from datetime import date, timedelta
 
@@ -21,6 +23,7 @@ from .db import connect
 from .security import authorize, current_user
 
 router = APIRouter()
+MODEL = 'google/gemini-2.5-flash'   # stronger than the portal's default AI model; KREIN_WORK_AI_MODEL (Cloud Run) overrides it
 STAFF = ('admin', 'manager', 'property', 'finance')
 CATEGORIES = ('Plumbing', 'Heating', 'Electrical', 'Damp / mould', 'Appliance', 'General')
 URGENCIES = ('Routine', 'Urgent', 'Emergency', 'Low')
@@ -52,6 +55,23 @@ Team: {team}
 Homes (id: name): {homes}
 Open repairs: {repairs}
 Open team tasks: {tasks}"""
+
+
+WEEKDAYS = {'maandag': 0, 'monday': 0, 'dinsdag': 1, 'tuesday': 1, 'woensdag': 2, 'wednesday': 2, 'donderdag': 3, 'thursday': 3,
+            'vrijdag': 4, 'friday': 4, 'zaterdag': 5, 'saturday': 5, 'zondag': 6, 'sunday': 6}
+ME = re.compile(r"\b(ik doe het|doe ik|voor mij|ik pak het|pak ik|i'?ll do it|i will do it|for me|assign(?:ed)? to me)\b|,\s*(ik|me|mij)\s*[.!]?\s*$", re.I)
+
+
+def weekday_date(message, today):
+    """The day meant by one weekday in the message ("voor vrijdag", "by Friday", "next week Thursday"), or None.
+    The AI is not reliable with weekdays, so the server works this out itself."""
+    found = {WEEKDAYS[w] for w in re.findall(r'\b(' + '|'.join(WEEKDAYS) + r')\b', message.lower())}
+    if len(found) != 1:
+        return None
+    wd = found.pop()
+    if re.search(r'\b(volgende week|next week)\b', message, re.I):
+        return (today + timedelta(days=7 - today.weekday() + wd)).isoformat()
+    return next((today + timedelta(days=n)).isoformat() for n in range(1, 8) if (today + timedelta(days=n)).weekday() == wd)
 
 
 def _text(v, n):
@@ -88,6 +108,7 @@ def ask(data: dict, user=Depends(current_user)):
     from .appointments import people as team_of
     from .assistant import within_daily_limit
     from .calendar_ai import _complete
+    from .repair_help import emergency
     try:
         company_id = int(data.get('company_id'))
     except (TypeError, ValueError):
@@ -124,7 +145,10 @@ def ask(data: dict, user=Depends(current_user)):
                               f"{', by ' + t['due_date'] if t['due_date'] else ''}{', at ' + t['home'] if t['home'] else ''})" for t in tasks) or 'none'))
     if not within_daily_limit():
         raise HTTPException(429, 'The AI has reached its limit for today. Try again tomorrow.')
-    reply = _complete(system, history, _mask(message))
+    model = os.environ.get('KREIN_WORK_AI_MODEL', MODEL).strip() or MODEL
+    reply = _complete(system, history, _mask(message), model=model, max_tokens=1500)
+    if not reply and os.environ.get('OPENROUTER_API_KEY', '').strip():   # that model did not answer: the portal's usual one
+        reply = _complete(system, history, _mask(message))
     if not reply:
         raise HTTPException(502, 'The AI did not answer. Try again in a moment.')
     found = re.search(r'\{.*\}', reply, re.S)
@@ -136,6 +160,16 @@ def ask(data: dict, user=Depends(current_user)):
         parsed = {}
     repair = repair_draft(parsed.get('repair'), homes)
     task = None if repair else task_draft(parsed.get('task'), people, homes)
+    if repair and emergency(message):   # gas, carbon monoxide or fire: always an emergency, whatever the AI said
+        repair['urgency'] = 'Emergency'
+        if re.search(r'\bgas', message, re.I):
+            repair['category'] = 'Heating'
+    if task:
+        day = weekday_date(message, today)
+        if day and (not task['due_date'] or date.fromisoformat(task['due_date']).weekday() != date.fromisoformat(day).weekday()):
+            task['due_date'] = day
+        if not task['assignee_id'] and me and ME.search(message):
+            task['assignee_id'] = me['id']
     if repair:
         repair['property_name'] = homes.get(repair['property_id'], '')
     if task:

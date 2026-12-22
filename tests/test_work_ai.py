@@ -58,8 +58,8 @@ class WorkAiTests(unittest.TestCase):
     def ask(self, answer, message='Leaking tap at the first home, urgent', client=None):
         seen = {}
 
-        def fake(system, history, msg):
-            seen.update(system=system, message=msg)
+        def fake(system, history, msg, model=None, max_tokens=700):
+            seen.update(system=system, message=msg, model=model)
             return answer if isinstance(answer, str) else json.dumps(answer)
         with mock.patch.object(calendar_ai, '_complete', fake):
             r = (client or self.client).post('/api/work/ai', json={'company_id': 1, 'message': message, 'lang': 'en'})
@@ -79,6 +79,17 @@ class WorkAiTests(unittest.TestCase):
         self.assertIn(local_today().isoformat(), seen['system'])
         self.assertIn(self.home['name'], seen['system'])
         self.assertFalse([n for n in self.tenants if n and n in seen['system']])   # no tenant names
+        self.assertEqual(seen['model'], 'google/gemini-2.5-flash')   # a stronger model than the portal's default
+
+    def test_the_usual_model_answers_when_the_stronger_one_does_not(self):
+        models = []
+
+        def fake(system, history, msg, model=None, max_tokens=700):
+            models.append(model)
+            return None if model else json.dumps({'reply': 'From the usual model.'})
+        with mock.patch.object(calendar_ai, '_complete', fake):
+            r = self.client.post('/api/work/ai', json={'company_id': 1, 'message': 'What is open?', 'lang': 'en'})
+        self.assertEqual((r.status_code, r.json()['reply'], models), (200, 'From the usual model.', ['google/gemini-2.5-flash', None]))
 
     def test_a_task_draft_keeps_only_known_people_homes_and_days(self):
         day = (local_today() + timedelta(days=4)).isoformat()
@@ -100,6 +111,24 @@ class WorkAiTests(unittest.TestCase):
         self.assertIn('Order new keys', seen['system'])
         r, _ = self.ask('not json at all')
         self.assertEqual((r.json()['repair'], r.json()['task']), (None, None))
+
+    def test_the_server_fixes_weekdays_the_person_and_emergencies(self):
+        from app.work_ai import weekday_date
+        today = local_today()
+        friday = next(today + timedelta(days=n) for n in range(1, 8) if (today + timedelta(days=n)).weekday() == 4)
+        self.assertEqual(weekday_date('Bel de schilder voor vrijdag', today), friday.isoformat())
+        self.assertEqual(weekday_date('Call the painter next week Friday', today), (today + timedelta(days=7 - today.weekday() + 4)).isoformat())
+        self.assertIsNone(weekday_date('Maandag of vrijdag', today))
+        wrong = (friday - timedelta(days=2)).isoformat()   # the AI picked the wrong day and nobody
+        r, _ = self.ask({'reply': 'ok', 'task': {'title': 'Schilder bellen', 'due_date': wrong, 'assignee_id': None}}, message='Bel de schilder voor vrijdag, ik doe het')
+        t = r.json()['task']
+        me = next(p['id'] for p in self.people if p['name'] == self.client.get('/api/me').json()['name'])
+        self.assertEqual((t['due_date'], t['assignee_id']), (friday.isoformat(), me))
+        r, _ = self.ask({'reply': 'ok', 'task': {'title': 'Ik heb een vraag', 'assignee_id': None}}, message='Ik heb een vraag over de sleutels')
+        self.assertIsNone(r.json()['task']['assignee_id'])
+        r, _ = self.ask({'reply': 'ok', 'repair': {'title': 'Gaslucht', 'property_id': self.home['id'], 'category': 'Electrical', 'urgency': 'Urgent'}},
+                        message='Gaslucht in de hal')
+        self.assertEqual((r.json()['repair']['urgency'], r.json()['repair']['category']), ('Emergency', 'Heating'))
 
     def test_only_the_team_may_ask(self):
         tenant = self.login('tenant@krein.local')

@@ -49,14 +49,15 @@ Homes (id: name): {homes}
 Appointments from {start} to {end}: {appointments}"""
 
 
-def _complete(system, history, message):
-    """The AI's raw answer, or None when no AI is set up or it did not answer. OpenRouter first, then Gemini."""
+def _complete(system, history, message, model=None, max_tokens=700):
+    """The AI's raw answer, or None when no AI is set up or it did not answer. OpenRouter first, then Gemini.
+    model: an OpenRouter model for this one call (the AI on Maintenance & tasks uses a stronger one, app/work_ai.py)."""
     from .assistant import API, DEFAULT_MODEL, OPENROUTER_API, OPENROUTER_DEFAULT_MODEL
     turns = [{'role': 'user' if h['role'] == 'user' else 'assistant', 'content': h['text']} for h in history] + [{'role': 'user', 'content': message}]
     key = os.environ.get('OPENROUTER_API_KEY', '').strip()
     if key:
-        model = os.environ.get('KREIN_OPENROUTER_MODEL', OPENROUTER_DEFAULT_MODEL).strip() or OPENROUTER_DEFAULT_MODEL
-        body = json.dumps({'model': model, 'messages': [{'role': 'system', 'content': system}] + turns, 'temperature': 0.1, 'max_tokens': 700,
+        model = model or os.environ.get('KREIN_OPENROUTER_MODEL', OPENROUTER_DEFAULT_MODEL).strip() or OPENROUTER_DEFAULT_MODEL
+        body = json.dumps({'model': model, 'messages': [{'role': 'system', 'content': system}] + turns, 'temperature': 0.1, 'max_tokens': max_tokens,
                            'reasoning': {'effort': 'low', 'exclude': True}, 'provider': {'data_collection': 'deny'}}).encode()
         req = urllib.request.Request(OPENROUTER_API, data=body, method='POST', headers={
             'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'User-Agent': 'krein-calendar/1.0', 'X-Title': 'Krein Calendar'})
