@@ -9,7 +9,7 @@
   const ops = navGroups.find(g => g[0] === 'OPERATIONS');
   if (ops && !ops[1].some(n => n[0] === 'taskboard')) ops[1].splice(ops[1].findIndex(n => n[0] === 'repairs') + 1, 0, ['taskboard', 'Team tasks', 'calendar']);
   const baseAllowed = allowedPage;
-  allowedPage = page => page === 'taskboard' ? !!state.company && STAFF.includes(company().role) && baseAllowed('tasks') : baseAllowed(page);
+  allowedPage = page => page === 'taskboard' ? !!state.company && STAFF.includes(company().role) : baseAllowed(page);   // its own switch in the access matrix (static/access.js)
 
   const COLS = [['todo', 'To do', 'Not started yet'], ['doing', 'In progress', 'Someone is on it'], ['waiting', 'Waiting', 'Waiting for someone else'], ['done', 'Done', 'Done in the last 30 days']];
   const NEXT = {todo: ['doing', 'Start'], doing: ['done', 'Done'], waiting: ['doing', 'Continue']};

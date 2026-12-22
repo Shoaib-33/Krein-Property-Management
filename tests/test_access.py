@@ -56,6 +56,14 @@ class AccessTests(unittest.TestCase):
         r = self.dev.post('/api/access', json={'feature': feature, 'role': role, 'allowed': allowed})
         self.assertEqual(r.status_code, 200, r.text)
 
+    def test_the_team_board_has_its_own_switch(self):
+        self.switch('tasks', 'admin', False)   # Tasks & compliance off does not hide the team board
+        self.assertEqual(self.admin.get('/api/team-tasks?company_id=1').status_code, 200)
+        self.assertEqual(self.admin.post('/api/team-tasks', json={'company_id': 1, 'title': 'Bel de schilder'}).status_code, 200)
+        self.switch('taskboard', 'admin', False)
+        self.assertEqual(self.admin.get('/api/team-tasks?company_id=1').status_code, 403)
+        self.assertEqual(self.manager.get('/api/team-tasks?company_id=1').status_code, 200)
+
     def test_only_the_developer_creates_or_changes_administrators(self):
         self.assertTrue(self.dev.get('/api/me').json()['developer'])
         self.assertFalse(self.admin.get('/api/me').json()['developer'])
