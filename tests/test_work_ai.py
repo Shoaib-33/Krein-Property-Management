@@ -79,7 +79,7 @@ class WorkAiTests(unittest.TestCase):
         self.assertIn(local_today().isoformat(), seen['system'])
         self.assertIn(self.home['name'], seen['system'])
         self.assertFalse([n for n in self.tenants if n and n in seen['system']])   # no tenant names
-        self.assertEqual(seen['model'], 'google/gemini-2.5-flash')   # a stronger model than the portal's default
+        self.assertEqual(seen['model'], 'google/gemini-3.8-flash')   # a stronger model than the portal's default
 
     def test_the_usual_model_answers_when_the_stronger_one_does_not(self):
         models = []
@@ -89,7 +89,7 @@ class WorkAiTests(unittest.TestCase):
             return None if model else json.dumps({'reply': 'From the usual model.'})
         with mock.patch.object(calendar_ai, '_complete', fake):
             r = self.client.post('/api/work/ai', json={'company_id': 1, 'message': 'What is open?', 'lang': 'en'})
-        self.assertEqual((r.status_code, r.json()['reply'], models), (200, 'From the usual model.', ['google/gemini-2.5-flash', None]))
+        self.assertEqual((r.status_code, r.json()['reply'], models), (200, 'From the usual model.', ['google/gemini-3.8-flash', None]))
 
     def test_a_task_draft_keeps_only_known_people_homes_and_days(self):
         day = (local_today() + timedelta(days=4)).isoformat()
@@ -107,7 +107,7 @@ class WorkAiTests(unittest.TestCase):
     def test_a_question_gets_an_answer_without_a_draft_and_open_work_is_shown(self):
         self.client.post('/api/team-tasks', json={'company_id': 1, 'title': 'Order new keys', 'assignee_id': self.people[0]['id']})
         r, seen = self.ask({'reply': 'One task is open.', 'repair': None, 'task': None}, message='What is still open?')
-        self.assertEqual(r.json(), {'reply': 'One task is open.', 'repair': None, 'task': None, 'model': 'google/gemini-2.5-flash'})
+        self.assertEqual(r.json(), {'reply': 'One task is open.', 'repair': None, 'task': None, 'model': 'google/gemini-3.8-flash'})
         self.assertIn('Order new keys', seen['system'])
         r, _ = self.ask('not json at all')
         self.assertEqual((r.json()['repair'], r.json()['task']), (None, None))

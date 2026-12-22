@@ -9,7 +9,7 @@ it there. Nothing is saved here.
 What goes to the AI: today's date, the team's names, the homes' names, and the open repairs (title, home, step, urgency)
 and open team tasks (title, person, day, home). No tenant names, rents, descriptions, notes or contact details.
 It uses the same AI connection and daily limit as the Calendar AI (app/calendar_ai.py), but a stronger model (MODEL below,
-Gemini 2.5 Flash through OpenRouter); when that does not answer, the portal's usual model."""
+Gemini 3.8 Flash through OpenRouter); when that does not answer, the portal's usual model."""
 import json
 import os
 import re
@@ -23,7 +23,7 @@ from .db import connect
 from .security import authorize, current_user
 
 router = APIRouter()
-MODEL = 'google/gemini-2.5-flash'   # stronger than the portal's default AI model; KREIN_WORK_AI_MODEL (Cloud Run) overrides it
+MODEL = 'google/gemini-3.8-flash'   # stronger than the portal's default AI model; KREIN_WORK_AI_MODEL (Cloud Run) overrides it
 STAFF = ('admin', 'manager', 'property', 'finance')
 CATEGORIES = ('Plumbing', 'Heating', 'Electrical', 'Damp / mould', 'Appliance', 'General')
 URGENCIES = ('Routine', 'Urgent', 'Emergency', 'Low')
