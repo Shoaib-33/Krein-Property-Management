@@ -3,7 +3,7 @@
    Plugs into app.js (navigation, page rendering, helpers) without editing it. */
 (() => {
   if (typeof navGroups === 'undefined' || typeof renderPage !== 'function') return;
-  navGroups[0][1].push(['owners', 'Owners & portfolios', 'building']);
+  navGroups[0][1].push(['owners', 'Owners & VvE', 'building']);
   navGroups[1][1].push(['statements', 'Owner statements', 'file']);
 
   const baseAllowed = allowedPage;
@@ -41,29 +41,6 @@
       <div class="pf-bar" role="img" aria-label="${pct}% occupied"><span data-width="${pct}"></span></div>
       <div class="pf-units">${units.length ? units.map(u => `<span class="unit-chip ${activeContract(u.id) ? '' : 'vacant'}">${e(u.name)}</span>`).join('') : '<small>No units yet. Edit the portfolio to add units.</small>'}</div>
     </article>`;
-  }
-
-  function ownersPage() {
-    const owners = activeOwners();
-    const accountOf = id => rows('owner_accounts').find(a => a.owner_id === id);
-    const ownerRows = owners.map(o => {
-      const acc = accountOf(o.id);
-      const full = staffOf(o);
-      const access = (acc ? (acc.enabled ? badge('Portal active', 'green') : badge('Access paused', 'amber')) : badge('Not invited', 'gray')) + (full ? ' ' + badge('Manages own units', 'blue') + (o.collects_rent ? ' ' + badge('Collects rent himself', 'amber') : '') : '');
-      const actions = [own('Edit', 'edit-owner', o.id)];
-      if (canManage()) actions.push(acc ? own(acc.enabled ? 'Pause access' : 'Restore access', acc.enabled ? 'pause-owner' : 'restore-owner', o.id) : own('Invite', 'invite-owner', o.id, 'small primary'));
-      if (isAdmin()) actions.push(full ? own('Remove management access', 'full-access-off', o.id) : acc && acc.enabled ? own('Give management access', 'full-access-on', o.id, 'small primary') : '');
-      if (isAdmin()) actions.push(o.collects_rent ? own('Rent to company account', 'rent-company', o.id) : own("Rent to owner's own account", 'rent-owner', o.id));
-      if (canManage() && acc && acc.enabled) actions.push(`<button type="button" class="button small" data-reset-link="owner:${o.id}">Reset link</button>`);
-      if (canManage()) actions.push(own('Remove', 'remove-owner', o.id, 'small danger'));
-      return [`<strong>${e(o.name)}</strong><small>${e(o.email)}${o.phone ? ' · ' + e(o.phone) : ''}</small>`, String(activePortfolios().filter(p => p.owner_id === o.id).length), access, `<div class="actions">${actions.join('')}</div>`];
-    });
-    const portfolios = activePortfolios();
-    return heading('Owners & portfolios', 'Group units into portfolios, give each owner a portal and report on the rent that belongs to them.', canManage() ? own('New owner', 'new-owner', '', '') + own('New portfolio', 'new-portfolio', '', 'primary') : '', 'PORTFOLIO')
-      + (portfolios.length ? `<div class="portfolio-grid">${portfolios.map(portfolioCard).join('')}</div>` : panel('No portfolios yet', 'A portfolio links units to one owner and a management fee.', empty('Start with an owner', 'Add an owner, then create a portfolio and choose its units.')))
-      + panel('Owners', 'People and companies that own the units you manage', table(['Owner', 'Portfolios', 'Portal', ''], ownerRows, 'No owners yet.'))
-      + removedPanel()
-      + ownerDocsPanel();
   }
 
   // removed owners and portfolios stay in the records (their statements do) and can be restored
@@ -192,10 +169,141 @@
         d => api('/api/owner-expenses', {method: 'POST', body: {...d, company_id: state.company, portfolio_id: Number(d.portfolio_id)}}), {submit: 'Save expense', intro: 'It will appear on the owner statement for the month of the date you choose.'});
     },
   };
+  // ---- Owners & VvE (boss's design, aanpassingen 16-12-2026): tabs Owners / VvE, the owners with their portfolio, contact,
+  // number of homes and open points, the VvE's with building, manager, contribution, documents and next meeting, and the
+  // latest minutes, MJOP and budget at the side. The VvE's come from app/vve.py.
+  let vve = null, vveFor = null, vveBusy = false;
+  const canVve = () => ['admin', 'manager', 'property', 'finance'].includes(company().role);
+  const canEditVve = () => ['admin', 'manager', 'property'].includes(company().role);
+  async function loadVve() {
+    if (!canVve() || vveBusy) return;
+    vveBusy = true;
+    const cid = state.company;
+    try { vve = await api(`/api/vves?company_id=${cid}`); } catch { vve = {vves: [], latest: {}, documents: 0, failed: true}; }
+    finally { vveBusy = false; }
+    vveFor = cid;
+    if (state.page === 'owners') render();
+  }
+  const vveList = () => (vve && vveFor === state.company ? vve.vves : []);
+  const homesOfOwner = o => activePortfolios().filter(p => p.owner_id === o.id).flatMap(p => unitsOf(p.id));
+  function openPoints(homes) {
+    const F = window.kreinHomes && window.kreinHomes.facts;
+    return homes.reduce((n, h) => { if (F) { const f = F(h); return n + f.repairs.length + f.cases.length; }
+      const ids = new Set(rows('contracts').filter(c => c.property_id === h.id).map(c => c.id));
+      return n + rows('repairs').filter(r => ids.has(r.contract_id) && !['done', 'closed', 'cancelled', 'declined'].includes(r.status)).length; }, 0);
+  }
+  const pts = n => `<span class="tl-pay ${n === 0 ? 'green' : n < 3 ? 'amber' : 'red'} ov-pts" translate="no">${n}</span>`;
+  const more = (kind, id, label) => `<button type="button" class="hl-more" data-own="${kind}" data-id="${id}" aria-label="${e(label)}" title="${e(label)}">${icon('more')}</button>`;
+  const mi = (label, action, id, extra = '') => `<button type="button" class="ov-mi ${extra}" data-own="${action}" data-id="${id}">${e(label)}</button>`;
+
+  function ownerMenu(id) {
+    const o = ownerOf(id), acc = rows('owner_accounts').find(a => a.owner_id === o.id), full = staffOf(o);
+    const items = [mi('Edit', 'edit-owner', o.id)];
+    if (canManage()) items.push(acc ? mi(acc.enabled ? 'Pause access' : 'Restore access', acc.enabled ? 'pause-owner' : 'restore-owner', o.id) : mi('Invite to the owner portal', 'invite-owner', o.id));
+    if (isAdmin() && (full || (acc && acc.enabled))) items.push(full ? mi('Remove management access', 'full-access-off', o.id) : mi('Give management access', 'full-access-on', o.id));
+    if (isAdmin()) items.push(o.collects_rent ? mi('Rent to company account', 'rent-company', o.id) : mi("Rent to owner's own account", 'rent-owner', o.id));
+    if (canManage() && acc && acc.enabled) items.push(`<button type="button" class="ov-mi" data-reset-link="owner:${o.id}">Reset link</button>`);
+    if (canManage()) items.push(mi('Remove', 'remove-owner', o.id, 'danger'));
+    const access = acc ? (acc.enabled ? badge('Portal active', 'green') : badge('Access paused', 'amber')) : badge('Not invited', 'gray');
+    modal(o.name, `<div class="ov-menu"><p>${access}${full ? ' ' + badge('Manages own units', 'blue') : ''}${o.collects_rent ? ' ' + badge('Collects rent himself', 'amber') : ''}</p>${items.join('')}</div>`);
+  }
+  function vveMenu(id) {
+    const v = vveList().find(x => x.id === Number(id)); if (!v) return;
+    const items = [mi('Documents', 'vve-docs', v.id)];
+    if (canEditVve()) items.push(mi('Upload a document', 'vve-upload', v.id), mi('Edit', 'vve-edit', v.id), v.archived_at ? mi('Restore', 'vve-restore', v.id) : mi('Remove', 'vve-remove', v.id, 'danger'));
+    modal(v.name, `<div class="ov-menu">${items.join('')}</div>`);
+  }
+
+  const contact = o => `<div class="ov-contact">${o.email ? `<span>${icon('message')}<span>${e(o.email)}</span></span>` : ''}${o.phone ? `<span>${icon('bell')}<span translate="no">${e(o.phone)}</span></span>` : ''}</div>`;
+  function ownersTable() {
+    const list = activeOwners().map(o => {
+      const homes = homesOfOwner(o), pf = activePortfolios().filter(p => p.owner_id === o.id).map(p => p.name);
+      return [`<div class="ov-who"><span class="avatar">${e(initials(o.name))}</span><strong>${e(o.name)}</strong></div>`, pf.length ? e(pf.join(', ')) : '<span class="muted">—</span>', contact(o),
+        `<span translate="no">${homes.length}</span>`, pts(openPoints(homes)), more('owner-menu', o.id, 'Actions')];
+    });
+    return table(['Owner', 'Portfolio', 'Contact', 'Number of homes', 'Open points', ''], list, 'No owners yet. Add the first owner.');
+  }
+  const head = (ic, title, sub, actions = '') => `<div class="ov-head"><span class="kcard-icon">${icon(ic)}</span><div><h2>${e(title)}</h2><p>${e(sub)}</p></div><div class="actions">${actions}</div></div>`;
+  function docsBox() {
+    if (!canVve()) return '';
+    const L = (vve && vve.latest) || {};
+    const row = (kind, label, ic) => {
+      const d = L[kind];
+      const sub = d ? `<small>Latest: <span translate="no">${e(dateLabel(String(d.created_at).slice(0, 10)))}</span>${d.vve_name ? ` · ${e(d.vve_name)}` : ''}</small>` : '<small>None yet</small>';
+      return d ? `<a class="ov-doc" href="/api/documents/${d.id}/file" target="_blank" rel="noopener"><span class="kcard-icon">${icon(ic)}</span><span><strong>${e(label)}</strong>${sub}</span>${icon('arrow')}</a>`
+        : `<div class="ov-doc none"><span class="kcard-icon">${icon(ic)}</span><span><strong>${e(label)}</strong>${sub}</span></div>`;
+    };
+    return `<aside class="panel ov-docs">${head('file', 'Important documents', "Central documents for owners and VvE's.")}
+      <div class="ov-doclist">${row('VvE minutes', 'Minutes', 'file')}${row('MJOP', 'MJOP', 'clipboard')}${row('VvE budget', 'Budget', 'chart')}</div>
+      <button type="button" class="button ov-all" data-action="navigate" data-page="documents">All documents →</button></aside>`;
+  }
+  function vveTable() {
+    const all = vveList(), live = all.filter(v => !v.archived_at), gone = all.filter(v => v.archived_at);
+    const managerOf = v => v.manager || company().name || '';
+    const where = v => [v.building_address || v.address || v.building_name, v.building_city || v.city].filter(Boolean).join(', ');
+    const rowsOf = list => list.map(v => [`<strong>${e(v.name)}</strong>${v.building_name && !v.name.includes(v.building_name) && !where(v).includes(v.building_name) ? `<small>${e(v.building_name)}</small>` : ''}`,
+      where(v) ? `<span class="ov-pin">${icon('pin')}<span>${e(where(v))}</span></span>` : '<span class="muted">—</span>',
+      `${e(managerOf(v))}${v.manager_contact ? `<small>${e(v.manager_contact)}</small>` : ''}`,
+      v.contribution_cents != null ? `<span translate="no">${money(v.contribution_cents)}</span> <span class="muted">p/m</span>` : '<span class="muted">—</span>',
+      `<button type="button" class="ov-count" data-own="vve-docs" data-id="${v.id}">${icon('file')}<span translate="no">${v.documents}</span></button>`,
+      v.meeting_date ? `<span class="ov-pin">${icon('calendar')}<span translate="no">${e(dateLabel(v.meeting_date))}</span></span>` : '<span class="muted">—</span>',
+      more('vve-menu', v.id, 'Actions')]);
+    const heads = ['VvE', 'Building', 'Manager', 'Contribution', 'Documents', 'Meeting', ''];
+    const loading = !vve || vveFor !== state.company;
+    return table(heads, rowsOf(live), loading ? 'Loading…' : "No VvE's yet. Add the VvE of a building you manage homes in.")
+      + (gone.length ? `<details class="ov-gone"><summary>Removed (<span translate="no">${gone.length}</span>)</summary>${table(heads, rowsOf(gone))}</details>` : '');
+  }
+
+  function ownersPage() {
+    if (canVve() && (vveFor !== state.company) && !vveBusy) loadVve();
+    const tab = canVve() && state.ownTab === 'vve' ? 'vve' : 'owners';
+    const nV = vveList().filter(v => !v.archived_at).length;
+    const tabs = canVve() ? `<div class="tl-tabs ov-tabs">${[['owners', 'Owners', 'users', activeOwners().length], ['vve', 'VvE', 'building', nV]].map(([k, l, ic, n]) => `<button type="button" class="tl-tab ${tab === k ? 'on' : ''}" data-own="tab" data-id="${k}">${icon(ic)}<span>${l}</span><span class="tl-n" translate="no">${n}</span></button>`).join('')}</div>` : '';
+    const top = heading('Owners & VvE', "Manage your owners and owners' associations (VvE) in one place. See portfolios, contributions, documents and meetings.", '', 'OWNERS & VVE') + tabs;
+    if (tab === 'vve') {
+      return top + `<div class="ov-grid"><section class="panel ov-main">${head('building', 'VvE', "All owners' associations, with their contribution, documents and meetings.", canEditVve() ? own('+ Add VvE', 'vve-new', '', 'primary') : '')}<div class="ov-body">${vveTable()}</div></section>${docsBox()}</div>`;
+    }
+    const portfolios = activePortfolios();
+    return top + `<div class="ov-grid${canVve() ? '' : ' solo'}"><section class="panel ov-main">${head('users', 'Owners', 'All property owners and their portfolio.', canManage() ? own('New portfolio', 'new-portfolio', '', '') + own('+ Add owner', 'new-owner', '', 'primary') : '')}<div class="ov-body">${ownersTable()}</div></section>${docsBox()}</div>`
+      + (portfolios.length ? `<h3 class="ov-sub">Portfolios</h3><div class="portfolio-grid">${portfolios.map(portfolioCard).join('')}</div>` : '')
+      + removedPanel()
+      + ownerDocsPanel();
+  }
+
+  function vveFields(v = {}) {
+    const buildings = rows('buildings').map(b => [b.id, [b.name, b.city].filter(Boolean).join(', ')]);
+    return [['name', 'Name of the VvE', 'text', {value: v.name || '', wide: true, placeholder: 'For example: VvE Sterrelaan 64'}],
+      selectField('building_id', 'Building (complex)', [['', '— Not linked to a complex —'], ...buildings], {value: v.building_id || '', required: false, wide: true}),
+      ['address', 'Address (when it is not a complex in Krein)', 'text', {value: v.address || '', required: false}], ['city', 'City', 'text', {value: v.city || '', required: false}],
+      ['manager', 'Manager', 'text', {value: v.manager || '', required: false, hint: 'Leave empty when we manage it ourselves.'}], ['manager_contact', 'Manager email or phone', 'text', {value: v.manager_contact || '', required: false}],
+      ['contribution', 'Contribution per month (€)', 'text', {value: v.contribution_cents != null ? (v.contribution_cents / 100).toFixed(2).replace('.', ',') : '', required: false, placeholder: '312,50'}],
+      ['meeting_date', 'Next meeting', 'date', {value: v.meeting_date || '', required: false}],
+      ['note', 'Note', 'textarea', {value: v.note || '', required: false, wide: true}]];
+  }
+  const afterVve = msg => () => loadVve().then(() => toast(msg));
+  Object.assign(actions, {
+    tab: id => { state.ownTab = id; render(); },
+    'owner-menu': id => ownerMenu(id),
+    'vve-menu': id => vveMenu(id),
+    'vve-new': () => formModal('Add VvE', vveFields(), d => api('/api/vves', {method: 'POST', body: {...d, company_id: state.company}}).then(afterVve('VvE added.')), {submit: 'Add VvE'}),
+    'vve-edit': id => { const v = vveList().find(x => x.id === Number(id)); formModal('Edit VvE', vveFields(v), d => api(`/api/vves/${id}`, {method: 'POST', body: d}).then(afterVve('VvE saved.')), {submit: 'Save changes'}); },
+    'vve-remove': id => { const v = vveList().find(x => x.id === Number(id)); if (!confirm(`Remove ${v.name}? Its documents stay. You can restore it later.`)) return; return api(`/api/vves/${id}/remove`, {method: 'POST', body: {}}).then(afterVve('VvE removed.')); },
+    'vve-restore': id => api(`/api/vves/${id}/remove`, {method: 'POST', body: {restore: true}}).then(afterVve('VvE restored.')),
+    'vve-upload': id => formModal('Upload a VvE document', [selectField('kind', 'Type', [['VvE minutes', 'Minutes (notulen)'], ['MJOP', 'Maintenance plan (MJOP)'], ['VvE budget', 'Budget (begroting)'], ['VvE', 'Other VvE document']]),
+      ['file', 'File (PDF or photo, max 25 MB)', 'file', {wide: true, maxMb: 25}]],
+      async (d, fd) => { await api(`/api/vves/${id}/documents`, {method: 'POST', body: fd}); await loadVve(); }, {submit: 'Upload', success: 'Document uploaded.'}),
+    'vve-docs': async id => {
+      const v = vveList().find(x => x.id === Number(id)), docs = await api(`/api/vves/${id}/documents`);
+      const LBL = {'VvE minutes': 'Minutes', MJOP: 'MJOP', 'VvE budget': 'Budget', VvE: 'VvE document'};
+      modal(`${v.name}: documents`, docs.length ? `<ul class="ov-dl">${docs.map(d => `<li><a href="/api/documents/${d.id}/file" target="_blank" rel="noopener">${icon('file')}<span>${e(d.name)}</span></a><small>${e(LBL[d.kind] || d.kind)} · <span translate="no">${e(dateLabel(String(d.created_at).slice(0, 10)))}</span></small></li>`).join('')}</ul>`
+        + (canEditVve() ? `<p>${own('Upload a document', 'vve-upload', v.id, 'small primary')}</p>` : '') : `<p class="muted">No documents yet.</p>${canEditVve() ? `<p>${own('Upload a document', 'vve-upload', v.id, 'small primary')}</p>` : ''}`);
+    },
+  });
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-own]');
     if (!el || !actions[el.dataset.own]) return;
     ev.preventDefault();
+    if (el.closest('dialog')) closeModal();   // a choice in the ⋯ menu or the documents list: that window closes first
     Promise.resolve(actions[el.dataset.own](el.dataset.id)).catch(err => toast(err.message));
   });
 })();

@@ -94,6 +94,7 @@ def delete_building(building_id: int, user=Depends(current_user)):
     with transaction() as conn:
         b = record(conn, 'buildings', building_id, user, EDIT)
         conn.execute('UPDATE properties SET building_id=NULL WHERE building_id=?', (building_id,))
+        conn.execute('UPDATE vves SET building_id=NULL WHERE building_id=?', (building_id,))   # the VvE stays, without its building
         conn.execute('DELETE FROM buildings WHERE id=?', (building_id,))
         audit(conn, user['id'], b['company_id'], 'deleted', 'building', building_id, {'name': b['name']})
     return {'ok': True}

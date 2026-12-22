@@ -2402,6 +2402,8 @@ from .repair_help import router as repair_help_router
 app.include_router(repair_help_router)
 from .team_tasks import router as team_tasks_router
 app.include_router(team_tasks_router)
+from .vve import router as vve_router
+app.include_router(vve_router)
 from .work_ai import router as work_ai_router
 app.include_router(work_ai_router)
 from .agenda import router as agenda_router

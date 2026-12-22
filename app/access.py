@@ -36,7 +36,7 @@ FEATURES = [
     ('contracts', 'Contracts & signing', 'Workspace', ALL, ['contracts'], [r'/api/records/contracts', r'/api/contracts/', r'/api/lease-offers']),
     ('registrations', 'Website registrations', 'Workspace', ('admin', 'manager', 'property'), ['registrations'], [r'/api/registrations']),
     ('enquiries', 'Owner enquiries', 'Workspace', ('admin', 'manager', 'property'), ['enquiries'], [r'/api/enquiries']),
-    ('owners', 'Owners & portfolios', 'Workspace', ('admin', 'manager', 'finance'), ['owners'], [r'/api/owners', r'/api/portfolios']),
+    ('owners', 'Owners & portfolios', 'Workspace', ('admin', 'manager', 'finance'), ['owners'], [r'/api/owners', r'/api/portfolios', r'/api/vves']),
     # ---- finance
     ('invoices', 'Invoices', 'Finance', MONEY, ['invoices'], [r'/api/invoices', r'/api/credit-notes']),
     ('payments', 'Payment verification', 'Finance', MONEY, ['payments'], [r'/api/proofs', r'/api/invoices/\d+/(?:proof|paid)', r'/api/payments/']),
