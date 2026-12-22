@@ -244,14 +244,65 @@ function tenantsPage(){
   +`<section class="panel no-table-filter tl-panel">${search}${tableHtml}${households.length?pager:''}</section>`;
 }
 function contractsPage(){
- const key='contracts',f=state.contractFilter||'all',per=periodRange(key),now=today();
- const ended=c=>c.status==='ended'||(c.end_date&&c.end_date<now);
+ // Contracts in the boss's design (aanpassingen, Dec 2026): four figures, tabs, filters, the list and "Upcoming actions"
+ const T=s=>window.kreinT?kreinT(s):s;
+ const key='contracts',per=periodRange(key),now=today(),soon=(()=>{const x=new Date(now+'T12:00:00');x.setMonth(x.getMonth()+3);return x.toLocaleDateString('en-CA');})();
+ const ended=c=>c.status==='ended'||c.status==='cancelled'||(c.end_date&&c.end_date<now);
+ const expiring=c=>!ended(c)&&(c.status==='notice given'||(c.end_date&&c.end_date<=soon));
  const all=rows('contracts').filter(c=>overlapsPeriod(key,c.start_date,c.end_date));
- const test={all:()=>true,running:c=>!ended(c),started:c=>per?inPeriod(key,c.start_date):c.start_date.slice(0,7)===now.slice(0,7),ending:c=>c.end_date&&(per?inPeriod(key,c.end_date):c.end_date>=now&&!ended(c)),ended:c=>ended(c)};
- const labels=[['all','All'],['running','Running'],['started',per?'Started in period':'Started this month'],['ending',per?'Ending in period':'Ending (notice given)'],['ended','Ended']];
- const list=all.filter(test[f]||test.all);
- const chips=`<div class="toolbar"><div class="filters">${labels.map(([k,l])=>`<button type="button" class="filter-button ${f===k?'active':''}" data-contract-filter="${k}">${e(l)} <span>${all.filter(test[k]).length}</span></button>`).join('')}</div><span class="result-count">${list.length} contract${list.length===1?'':'s'}</span></div>`;
- return heading('Every agreement in one place','Rental contracts of all tenants, and contracts sent out for signature.',button('Import portfolio CSV','portfolio-import')+button('Record signed contract','manual-contract-form','','primary'),'CONTRACTS')+periodBar(key,per?`Contracts that ran in ${e(periodLabel(key))}`:'')+panel('Rental contracts',`${rows('contracts').length} agreement${rows('contracts').length===1?'':'s'} in this company`,chips+table(['Tenant','Property','Monthly rent','Start date','End date','Due payment','Next scheduled payment','Status',''],list.map(c=>{const r=rentFor(c.id),t=tenantFor(c.id),co=window.coNames?coNames(c.id):[];return [`<button type="button" class="tenant-link" data-tenant="${t.id}">${tenantCell(t)}</button>${co.length?`<small class="co-with">with ${e(co.join(', '))}</small>`:''}`,e(propertyFor(c.id).name),`<span class="amount">${money((r.basic_cents||0)+(r.service_cents||0))}</span>`,dateLabel(c.start_date),c.end_date?dateLabel(c.end_date):'<span class="muted">Open-ended</span>',dueCell(c.id),nextCell(c.id),badge(c.end_date&&c.end_date<today()?'ended':c.status),actionBtn('Open file','contract-detail',c.id)];}),'No contracts match this period and filter.'));
+ const offers=rows('lease_offers').filter(o=>['sent','returned','signed'].includes(o.status));
+ const TABS={active:['Active',c=>!ended(c)],expiring:['Expiring soon',expiring],concept:['Concept',()=>false],ended:['Ended',ended]};
+ const old={running:'active',all:'active',started:'active',ending:'expiring'};
+ let f=old[state.contractFilter]||state.contractFilter;if(!TABS[f])f='active';state.contractFilter=f;
+ const cf=state.ctf||(state.ctf={q:'',city:'',term:''});
+ const q=cf.q.toLowerCase().trim();
+ const home=c=>propertyFor(c.id),who=c=>{const t=tenantFor(c.id),co=window.coNames?coNames(c.id):[];return [t.name,...co].filter(Boolean);};
+ const cities=[...new Set(all.map(c=>String(home(c).city||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+ const list=all.filter(TABS[f][1]).filter(c=>(!q||`${home(c).name} ${home(c).address} ${home(c).postcode} ${home(c).city} ${who(c).join(' ')}`.toLowerCase().includes(q))
+  &&(!cf.city||String(home(c).city||'').trim()===cf.city)&&(!cf.term||(cf.term==='fixed'?!!c.end_date:!c.end_date)))
+  .sort((a,b)=>String(home(a).address||home(a).name).localeCompare(String(home(b).address||home(b).name)));
+ // figures
+ const fig=(k,title,n,ic,tone)=>`<button type="button" class="kcard ${tone}${f===k?' on':''}" data-contract-filter="${k}"><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value"><span translate="no">${n}</span></span></span></button>`;
+ const figs=`<div class="kcards ct-figs">${fig('active','Active',all.filter(TABS.active[1]).length,'file','k-green')}${fig('expiring','Expiring soon',all.filter(expiring).length,'calendar','k-amber')}${fig('concept','Concept',offers.length,'edit','k-blue')}${fig('ended','Ended',all.filter(ended).length,'close','k-red')}</div>`;
+ const count=k=>k==='concept'?offers.length:all.filter(TABS[k][1]).length;
+ const tabs=`<div class="tl-tabs ct-tabs" role="tablist">${Object.entries(TABS).map(([k,[l]])=>`<button type="button" role="tab" aria-selected="${f===k}" class="tl-tab${f===k?' on':''}" data-contract-filter="${k}"><span>${e(l)}</span><span class="tl-n" translate="no">${count(k)}</span></button>`).join('')}</div>`;
+ const sel=(k,label,first,opts)=>`<label class="hl-filter"><span>${e(label)}</span><select data-ctf="${k}" aria-label="${e(label)}"><option value="">${e(first)}</option>${opts.map(([v,t])=>`<option value="${e(v)}" ${cf[k]===v?'selected':''}>${e(t)}</option>`).join('')}</select></label>`;
+ const bar=f==='concept'?'':`<div class="hl-filters hl-bar ct-bar"><label class="hl-search">${icon('search')}<input type="search" id="ct-q" placeholder="Search contracts…" value="${e(cf.q)}" aria-label="Search contracts"></label>${sel('city','City','All cities',cities.map(c=>[c,c]))}${sel('term','Contract type','All types',[['indefinite','Indefinite'],['fixed','Fixed term']])}
+  <button type="button" class="hl-reset" data-ctf-clear ${cf.q||cf.city||cf.term?'':'disabled'}><span aria-hidden="true">↺</span><span>Reset</span></button><span class="result-count ct-count">${e(T(list.length===1?'1 contract':`${list.length} contracts`))}</span></div>`;
+ // the list
+ const size=[10,25,50,100].includes(state.ctSize)?state.ctSize:10,pages=Math.max(1,Math.ceil(list.length/size));
+ const k_=`${f}|${q}|${cf.city}|${cf.term}`;if(state.ctKey!==k_){state.ctKey=k_;state.ctPage=1;}
+ const pg=Math.min(Math.max(1,state.ctPage||1),pages);state.ctPage=pg;
+ const first=(pg-1)*size,shown=list.slice(first,first+size);
+ const stOf=c=>ended(c)?['Ended','gray']:c.status==='notice given'?['Notice given','amber']:expiring(c)?['Expiring soon','amber']:c.start_date>now?['Starts later','blue']:['Active','green'];
+ const idx=c=>{const n=window.kreinIndex&&kreinIndex.next(c);return n?`<span translate="no">${dateLabel(n.date)}</span>`:'<span class="muted">—</span>';};
+ const body=shown.map(c=>{const p=home(c),r=rentFor(c.id),st=stOf(c),names=who(c);
+  return [`<div class="tl-cell"><span><strong>${e(p.address||p.name)}</strong><small>${e([p.postcode,p.city].filter(Boolean).join(' '))}</small></span></div>`,
+   `<button type="button" class="tenant-link ct-who" data-tenant="${tenantFor(c.id).id}">${e(names.join(' & ')||'—')}</button>`,
+   `<span class="hl-type ${c.end_date?'t-gray':'t-green'}">${e(c.end_date?'Fixed term':'Indefinite')}</span>`,
+   `<span translate="no">${dateLabel(c.start_date)}</span>`,c.end_date?`<span translate="no">${dateLabel(c.end_date)}</span>`:'<span class="muted">–</span>',
+   `<span class="amount">${money((r.basic_cents||0)+(r.service_cents||0))}</span>`,idx(c),`<span class="tl-pay ${st[1]==='green'?'green':st[1]==='amber'?'amber':st[1]==='blue'?'blue':'gray'}"><span>${e(st[0])}</span></span>`,
+   `<button type="button" class="hl-more" data-action="contract-detail" data-id="${c.id}" aria-label="${e(T('Open file'))}" title="${e('Open file')}">${icon('more')}</button>`];});
+ const pageList=(cur,n)=>{const out=[];for(let i=1;i<=n;i++)if(i===1||i===n||Math.abs(i-cur)<=1){if(out.length&&i-out[out.length-1]>1)out.push('…');out.push(i);}return out;};
+ const pager=`<div class="hl-pager2"><span class="result-count">${e(T(`${list.length?first+1:0}–${first+shown.length} of ${list.length} contracts`))}</span><div class="hl-pages">${pages>1?`<button type="button" class="hl-pg" data-ct-page="${pg-1}" ${pg<=1?'disabled':''} aria-label="${e('Previous')}">‹</button>${pageList(pg,pages).map(p=>p==='…'?'<span class="hl-gap" aria-hidden="true">…</span>':`<button type="button" class="hl-pg${p===pg?' on':''}" data-ct-page="${p}" translate="no" ${p===pg?'aria-current="page"':''}>${p}</button>`).join('')}<button type="button" class="hl-pg" data-ct-page="${pg+1}" ${pg>=pages?'disabled':''} aria-label="${e('Next')}">›</button>`:''}
+  <label class="hl-size"><span>Show</span><select data-ct-size aria-label="${e('Rows per page')}">${[10,25,50,100].map(n=>`<option value="${n}" ${n===size?'selected':''}>${e(T(`${n} per page`))}</option>`).join('')}</select></label></div></div>`;
+ const main=f==='concept'?`<div class="ct-offers"><!--lease-offers-->${offers.length||['admin','manager','property'].includes(company().role)?'':empty('No contracts out for signature','Send a contract for signature: the tenant signs it in their portal, then you approve it.')}</div>`
+  :table(['Home','Tenant','Contract type','Start date','End date','Rent p/m','Indexation','Status','Action'],body,'No contracts match this period and filter.')+(list.length?pager:'');
+ // upcoming actions
+ const renew=all.filter(c=>!ended(c)&&c.end_date&&c.end_date>=now&&c.end_date<=soon&&c.status!=='notice given').sort((a,b)=>a.end_date.localeCompare(b.end_date));
+ const signed=offers.filter(o=>o.status==='signed'),toSign=offers.filter(o=>o.status!=='signed');
+ const group=(ic,tone,title,sub,items,line,more)=>`<div class="ct-act"><header><span class="kcard-icon ${tone}">${icon(ic)}</span><div><h3>${e(title)}</h3><p>${e(sub)}</p></div><span class="tl-n ${items.length?'hot':''}" translate="no">${items.length}</span></header>
+  ${items.length?items.slice(0,3).map(line).join(''):`<p class="muted ct-none">${e('Nothing to do.')}</p>`}${items.length>3?`<button type="button" class="ct-all" ${more}><span>${e(T(`View all ${items.length}`))}</span> →</button>`:''}</div>`;
+ const offerLine=o=>`<button type="button" class="ct-line" data-contract-filter="concept"><span><strong>${e(o.property_name)}</strong><small>${e(T('Concept'))} · ${e(o.tenant_name)}</small></span><span aria-hidden="true">›</span></button>`;
+ const actions=`<aside class="ct-side"><header class="ct-side-head"><span class="kcard-icon">${icon('calendar')}</span><div><h2>${e('Upcoming actions')}</h2><p>${e('Contracts that need attention.')}</p></div></header>
+  ${group('check','k-amber','To review','Signed contracts waiting for your approval.',signed,offerLine,'data-contract-filter="concept"')}
+  ${group('arrow','k-amber','To renew','Fixed-term contracts that end within 3 months.',renew,c=>`<button type="button" class="ct-line" data-action="contract-detail" data-id="${c.id}"><span><strong>${e(home(c).address||home(c).name)}</strong><small>${e(T(`Renew before ${dateLabel(c.end_date)}`))}</small></span><span aria-hidden="true">›</span></button>`,'data-contract-filter="expiring"')}
+  ${group('edit','k-violet','To sign','Contracts waiting for the tenant to sign.',toSign,offerLine,'data-contract-filter="concept"')}</aside>`;
+ const exp=`<button type="button" class="button" data-ct-export>${icon('down')}<span>Export</span></button>`;
+ window.kreinCtList=list;window.kreinCtStatus=c=>stOf(c)[0];
+ return heading('Contracts','Manage all your rental contracts, keep track of important dates and act in time.',exp+button('Import portfolio CSV','portfolio-import')+button('Record signed contract','manual-contract-form','','primary'),company().name||'CONTRACTS')
+  +periodBar(key,per?`Contracts that ran in ${e(periodLabel(key))}`:'')+figs
+  +`<div class="ct-grid"><section class="panel ct-panel no-table-filter">${tabs}${bar}${main}</section>${actions}</div>`;
 }
 function filters(items){return `<div class="toolbar"><div class="filters">${items.map(f=>`<button class="filter-button ${state.filter===f?'active':''}" data-action="filter" data-filter="${f}">${e(f)}</button>`).join('')}</div><span class="result-count">Current company</span></div>`;}
 function invoicesPage(){
