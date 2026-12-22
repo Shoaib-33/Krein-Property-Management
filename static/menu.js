@@ -15,7 +15,7 @@
     ['work', 'Maintenance & tasks', 'wrench', ['repairs', 'open-work', 'inspections', 'tasks', 'contractors', 'automation']],
     ['comm', 'Communication', 'message', ['portal-inbox', 'communications', 'tenant-messages', 'templates']],
     ['owners', 'Owners & VvE', 'building', ['owners', 'statements', 'enquiries']],
-    ['finance', 'Finances', 'wallet', ['invoices', 'payments', 'bank', 'arrears', 'deposits', 'service', 'reports']],
+    ['finance', 'Finances', 'wallet', ['invoices', 'invoicing', 'payments', 'bank', 'arrears', 'deposits', 'service', 'reports']],
     ['settings', 'Settings', 'settings', ['settings', 'admins', 'access', 'platform']],
   ];
   const FALLBACK = {WORKSPACE: 'dash', FINANCE: 'finance', OPERATIONS: 'work', ADMINISTRATION: 'settings'};

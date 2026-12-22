@@ -124,7 +124,11 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
         sql = f'SELECT * FROM ({base}) AS x WHERE 1=1' + (' AND status=?' if status else '') + (' AND released_at IS NULL' if email == 'draft' else ' AND released_at IS NOT NULL AND email_status IS NULL' if email == 'none' else ' AND email_status=?' if email else '')
         args = [today, today, *params] + ([status] if status else []) + ([email] if email and email not in ('none', 'draft') else [])
         # the tabs above the list: how many invoices each one holds with the other filters applied
-        counts = dict(conn.execute(f'SELECT tab, COUNT(*) FROM ({sql}) AS y GROUP BY tab', args).fetchall())
+        # and the amounts behind them, for the figures above the list: billed, still open, received and found in the bank statement
+        per_tab = conn.execute(f'''SELECT tab, COUNT(*), COALESCE(SUM(total_cents),0), COALESCE(SUM(CASE WHEN balance_cents>0 THEN balance_cents ELSE 0 END),0),
+                                   COALESCE(SUM(paid_cents),0), COALESCE(SUM(found_cents),0) FROM ({sql}) AS y GROUP BY tab''', args).fetchall()
+        counts = {r[0]: r[1] for r in per_tab}
+        sums = {r[0]: {'billed': r[2], 'open': r[3], 'received': r[4], 'found': r[5]} for r in per_tab}
         tabs = {'all': sum(counts.values()), **{k: counts.get(k, 0) for k in TABS if k != 'all'}}
         if tab != 'all':
             sql += ' AND tab=?'
@@ -156,7 +160,7 @@ def list_invoices(company_id: int, q: str = '', status: str = 'All', period: str
         elif i['email_status'] == 'queued' and not configured:
             i['email_note'] = 'Waiting: email is not set up on this server yet'
         i.pop('tenant_email', None)
-    return {'items': items, 'tabs': tabs, 'ledger': ledger, 'payment_proofs': proofs, 'email_configured': configured, 'total': total, 'page': page, 'page_size': page_size, 'pages': max(1, -(-total // page_size))}
+    return {'items': items, 'tabs': tabs, 'sums': sums, 'ledger': ledger, 'payment_proofs': proofs, 'email_configured': configured, 'total': total, 'page': page, 'page_size': page_size, 'pages': max(1, -(-total // page_size))}
 
 
 @router.get('/api/periods/{period}')

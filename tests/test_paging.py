@@ -108,6 +108,16 @@ class PagingTests(unittest.TestCase):
         late = self.client.get('/api/invoices?company_id=1&tab=overdue&page_size=200').json()
         self.assertEqual(late['total'], tabs['overdue'])
         self.assertTrue(all(i['released_at'] and i['balance_cents'] > 0 for i in late['items']))
+        # the figures above the list: the amounts of each tab add up from its invoices
+        items, sums = listed['items'], listed['sums']
+        for tab in ('paid', 'overdue', 'short'):
+            mine = [i for i in items if i['tab'] == tab]
+            got = sums.get(tab, {'billed': 0, 'open': 0, 'received': 0, 'found': 0})
+            self.assertEqual(got['billed'], sum(i['total_cents'] for i in mine), tab)
+            self.assertEqual(got['open'], sum(max(0, i['balance_cents']) for i in mine), tab)
+            self.assertEqual(got['received'], sum(i['paid_cents'] for i in mine), tab)
+        self.assertTrue(sums['paid']['received'] > 0 and sums['overdue']['open'] > 0)
+        self.assertEqual(sums['overdue']['open'], sum(i['balance_cents'] for i in late['items']))
         # an unpaid invoice due 2 days ago is still within the grace days; after 4 days it is overdue
         inv = self.client.get(f'/api/invoices?company_id=1&period={period_back(0)}').json()['items'][0]
         with db.transaction() as conn:

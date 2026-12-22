@@ -44,6 +44,18 @@
     return `<div class="pg-email">${badge(i.status)}${some ? `<small><span translate="no">${money(got)}</span> ${e(i.found_cents ? 'in the bank statement' : 'received')}</small>` : ''}${some && i.found_cents ? `<button type="button" class="button small${i.tab === 'found' ? ' primary' : ''}" data-pg-found="${i.id}">Check payment</button>` : ''}</div>`;
   };
   const FOUND = {};   // the invoices on the screen, for the Check payment window
+  // the figures above the invoice list (like the Homes page): paid, behind, paid too little and payments waiting for a check.
+  // They follow the month and the search of the list; a click shows those invoices, a second click shows all again.
+  const FIGS = [['paid', 'Paid', 'check', 'k-green', 'received', x => x.received], ['overdue', 'Overdue', 'clock', 'k-red', 'open', x => x.open],
+    ['short', 'Paid too little', 'info', 'k-amber', 'still open', x => x.open], ['found', 'Payment found', 'search', 'k-blue', 'to confirm', x => x.found]];
+  function figsHtml(id) {
+    const s = st(id), sums = s.sums || {}, month = s.f.period;
+    const when = month ? new Date(+month.slice(0, 4), +month.slice(5, 7) - 1, 15).toLocaleDateString(window.kreinLang === 'nl' ? 'nl-NL' : 'en-GB', {month: 'long', year: 'numeric'}) : '';
+    return FIGS.map(([k, title, ic, tone, what, amount]) => `<button type="button" class="kcard ${tone}${s.tab === k ? ' on' : ''}" data-pg-card="${k}" aria-pressed="${s.tab === k}"><span class="kcard-icon">${icon(ic)}</span>
+      <span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value">${s.counts ? fmt(s.counts[k] || 0) : '·'}</span>
+      <span class="kcard-foot"><span translate="no">${money(amount(sums[k] || {}) || 0)}</span> <span>${e(what)}</span></span></span></button>`).join('')
+      + `<p class="inv-figs-note">${month ? `<span>Figures for</span> <span translate="no">${e(when)}</span>` : '<span>Figures for all months. Choose a month in the list to see one month.</span>'}</p>`;
+  }
   const oneMail = m => {
     const tag = m.status === 'sent' ? badge('Sent', 'green') : ['queued', 'sending'].includes(m.status) ? badge('Queued', 'amber') : m.status === 'failed' ? badge('Failed', 'red') : badge(m.status, 'gray');
     return `<div class="pg-mail"><span>${e((m.name || m.recipient).split(' ')[0])}</span>${tag}<small title="${e(m.last_error || m.recipient)}">${m.status === 'sent' ? e(dateLabel(m.sent_at)) : m.status === 'failed' ? e((m.last_error || 'Could not send').slice(0, 30)) : 'sending soon'}</small></div>`;
@@ -80,7 +92,7 @@
       const options = Array.isArray(kind) ? kind : ['All', ...s.kinds];
       return `<label class="pg-f">${e(label)}<select data-pg-f="${key}">${options.map(o => `<option ${((s.f[key] || 'All') === o) ? 'selected' : ''}>${e(o)}</option>`).join('')}</select></label>`;
     }).join('');
-    return `<section class="panel pager" data-pager="${id}"><div class="panel-header"><div><h2>${e(spec.title)}</h2><p>${e(spec.sub)}</p></div></div>
+    return `${id === 'invoices' ? `<div class="kcards inv-figs" data-pg-figs="${id}">${figsHtml(id)}</div>` : ''}<section class="panel pager" data-pager="${id}"><div class="panel-header"><div><h2>${e(spec.title)}</h2><p>${e(spec.sub)}</p></div></div>
       ${spec.tabs ? `<div class="pg-tabs" role="tablist">${tabsHtml(id)}</div>` : ''}
       <div class="pg-tools"><label class="ib-search">${icon('search')}<input type="search" data-pg-q placeholder="${e(spec.placeholder)}" value="${e(s.q)}" autocomplete="off"></label>${filters}<span class="pg-count" aria-live="polite"></span></div>
       <div class="pg-body">${s.html || '<div class="pg-loading">Loading…</div>'}</div><div class="pg-foot">${s.foot}</div></section>`;
@@ -105,7 +117,9 @@
   function paint(box, id, r) {
     const spec = SPECS[id], s = st(id);
     if (r.kinds) s.kinds = r.kinds;
-    if (r.tabs) { s.counts = r.tabs; const bar = box.querySelector('.pg-tabs'); if (bar) bar.innerHTML = tabsHtml(id); }
+    if (r.tabs) { s.counts = r.tabs; s.sums = r.sums; const bar = box.querySelector('.pg-tabs'); if (bar) bar.innerHTML = tabsHtml(id); }
+    const figs = document.querySelector(`[data-pg-figs="${id}"]`);
+    if (figs) figs.innerHTML = figsHtml(id);
     if (id === 'invoices') r.items.forEach(i => { FOUND[i.id] = i; });
     s.html = r.items.length ? table(spec.head, r.items.map(spec.row)) : `<div class="empty"><h3>Nothing found</h3><p>${s.q || Object.values(s.f).some(v => v && v !== 'All') ? 'Try a different search or clear the filters.' : 'There are no records yet.'}</p></div>`;
     const from = r.total ? (r.page - 1) * r.page_size + 1 : 0, to = Math.min(r.total, r.page * r.page_size);
@@ -185,6 +199,17 @@
     const id = boxOf(t).dataset.pager, s = st(id);
     s.tab = t.dataset.pgTab; s.page = 1;
     boxOf(t).querySelector('.pg-tabs').innerHTML = tabsHtml(id);
+    load(id);
+  });
+  // a figure above the list opens its tab (a second click: all invoices again)
+  document.addEventListener('click', ev => {
+    const c = ev.target.closest && ev.target.closest('[data-pg-card]');
+    if (!c) return;
+    const id = c.closest('[data-pg-figs]').dataset.pgFigs, s = st(id), box = document.querySelector(`[data-pager="${id}"]`);
+    s.tab = s.tab === c.dataset.pgCard ? 'all' : c.dataset.pgCard; s.page = 1;
+    c.parentElement.innerHTML = figsHtml(id);
+    if (!box) return;
+    box.querySelector('.pg-tabs').innerHTML = tabsHtml(id);
     load(id);
   });
   document.addEventListener('click', ev => {

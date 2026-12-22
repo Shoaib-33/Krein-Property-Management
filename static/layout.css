@@ -143,6 +143,11 @@ button.pf-card:hover{box-shadow:0 6px 18px #0d352a17}
 .kcard-value.pf-money{font-size:22px}
 
 /* technical management (maintenance.js) */
+/* Finances > Invoices: the figures above the list */
+.inv-figs{margin-bottom:18px}.inv-figs .kcard-value{font-size:28px}.inv-figs .kcard-foot{font-weight:600}
+.date-pill{white-space:nowrap}
+@media(max-width:560px){.inv-figs{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.inv-figs .kcard{padding:12px;gap:0}.inv-figs .kcard-icon{display:none}.inv-figs .kcard-value{font-size:24px}.inv-figs .kcard-title,.inv-figs .kcard-foot{font-size:12px}}
+.inv-figs-note{grid-column:1/-1;margin:-6px 2px 0;font-size:13px;color:var(--muted)}
 .kcard.on{outline:2px solid var(--brand-ink);outline-offset:-2px}
 .mw-type{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:750;white-space:nowrap}
 .mw-job{background:#e6effc;color:#2a5bb5}.mw-repair{background:#efe8fb;color:#6b46b8}.mw-plan{background:#e2f3ec;color:#1f7a5f}

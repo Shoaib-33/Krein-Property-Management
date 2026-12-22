@@ -150,22 +150,26 @@
       <p class="ai-foot">“Run monthly invoices” always creates drafts, whatever this setting.</p>
     </section>`;
   }
+  // Finances > Automatic invoicing: its own tab, so the Invoices page opens on the figures and the list
+  const fin = typeof navGroups !== 'undefined' && navGroups.find(g => g[0] === 'FINANCE');
+  if (fin && !fin[1].some(p => p[0] === 'invoicing')) fin[1].splice(fin[1].findIndex(p => p[0] === 'invoices') + 1, 0, ['invoicing', 'Automatic invoicing', 'calendar']);
+  const baseAllowed = allowedPage;
+  allowedPage = page => baseAllowed(page === 'invoicing' ? 'invoices' : page);
+  const invoicingPage = () => heading('Automatic invoicing', 'The monthly rent invoices: on which day they are made, and whether they go to the tenants by themselves.',
+    button('Run monthly invoices', 'invoice-run', '', 'primary'), 'FINANCE') + reviewPanel();
   const baseRender = renderPage;
   renderPage = () => {
+    if (state.page === 'invoicing' && state.company && state.me) return invoicingPage();
     let html = baseRender();
     if (!state.company || !state.me) return html;
     if (state.page === 'settings') return html.replace('<div class="section-stack">', () => '<div class="section-stack">' + reviewPanel());
     if (state.page === 'invoices') {
-      const c = company();
       const drafts = rows('invoices').filter(i => !i.released_at).length;
       const draftBanner = drafts ? `<div class="notice inv-drafts"><span>${icon('edit')} <strong>${drafts} draft invoice${drafts === 1 ? '' : 's'} waiting for your review.</strong> Open one with Manage to check or edit it.</span>${canEdit() ? '<button type="button" class="button primary small" data-inv="send-all">Send all to tenants</button>' : ''}</div>` : '';
       const mail = state.data.email_status;
       const mailBanner = mail && !mail.configured ? `<div class="notice inv-drafts"><span>${icon('clock')} <strong>Invoice emails are not switched on yet.</strong> Tenants still see their invoices in the portal. ${mail.waiting ? `${mail.waiting} email${mail.waiting === 1 ? ' is' : 's are'} waiting and will be sent as soon as email is switched on.` : ''}</span></div>`
         : mail && mail.failed ? `<div class="notice inv-drafts"><span>${icon('clock')} <strong>${mail.failed} email${mail.failed === 1 ? '' : 's'} could not be delivered.</strong> See Arrears &gt; Invoice email delivery to retry.</span></div>` : '';
-      // the switch right above the list of invoices
-      const list = html.indexOf('Rental invoices</h2>'), at = list < 0 ? -1 : html.lastIndexOf('<section', list);
-      if (at >= 0) html = html.slice(0, at) + reviewPanel() + html.slice(at);
-      return html.replace(/(<div class="page-heading">)/, m => mailBanner + draftBanner + `<div class="inv-strip">${brandMark(c)}<div><strong>${e(c.name)}</strong><small>${e(c.address || '')}</small></div></div>` + m);
+      return html.replace(/(<div class="page-heading">)/, m => mailBanner + draftBanner + m);
     }
     return html;
   };

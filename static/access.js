@@ -7,7 +7,7 @@
   const isDev = () => !!(state.me && state.me.developer);
   const ROLE = {admin: 'Admin', manager: 'Manager', finance: 'Finance', property: 'Property', inspector: 'Inspector', landlord: 'Landlord', tenant: 'Tenant', owner: 'Owner', contractor: 'Contractor'};
   // menu page -> feature key (same keys as FEATURES in app/access.py)
-  const PAGE = {properties: 'properties', tenants: 'tenants', contracts: 'contracts', owners: 'owners', invoices: 'invoices', payments: 'payments', bank: 'bank', arrears: 'arrears',
+  const PAGE = {properties: 'properties', tenants: 'tenants', contracts: 'contracts', owners: 'owners', invoices: 'invoices', invoicing: 'invoices', payments: 'payments', bank: 'bank', arrears: 'arrears',
     deposits: 'deposits', service: 'service', rent: 'rent', statements: 'statements', repairs: 'repairs', inspections: 'inspections', communications: 'communications',
     'portal-inbox': 'inbox', contractors: 'contractors', documents: 'documents', tasks: 'tasks', automation: 'automation', templates: 'templates', reports: 'reports', settings: 'settings'};
   // ---------- /developer: the developer's own sign-in and console (its own session, next to an admin session in the same browser)
