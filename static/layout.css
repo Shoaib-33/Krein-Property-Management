@@ -491,3 +491,10 @@ header .st-go{flex:none;border:0;padding:4px 0;min-width:0}
 /* Top bar: a long page name (or a browser translation of it) shortens with … instead of pushing NL/EN off the screen */
 .topbar .breadcrumb{min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
 .topbar .lang-switch,.topbar .date-pill,.topbar [data-action=notifications]{flex:none}
+
+/* "compared with last month" chips on the figure cards (boss's mock-ups, 22-12-2026) */
+.kt{display:inline-flex;align-items:center;gap:2px;margin-left:10px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.4;letter-spacing:0;vertical-align:middle;white-space:nowrap}
+.kt-good{background:#e2f3ec;color:#1f7a5f}.kt-bad{background:#fdecea;color:#b4402f}.kt-flat{background:#eef2f0;color:#5d6d66}
+.kcard-value .kt,.nd-fig-value .kt{position:relative;top:-2px}
+.kcard-value{flex-wrap:wrap;row-gap:4px}.kcard-value .kt{margin-left:0}.kcard-body{min-width:0}
+@media(max-width:560px){.kt{font-size:10.5px;padding:1px 6px}}

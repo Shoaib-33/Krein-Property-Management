@@ -54,12 +54,22 @@
 
   function page() {
     const d = figures();
-    const fig = (title, value, sub, ic, tone, go) => `<button type="button" class="kcard ${tone}" ${go}><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value fh-money"><span translate="no">${money(value)}</span></span><span class="kcard-foot">${e(T(sub))}</span></span></button>`;
+    const KT = window.kreinTrend, now = KT ? KT.todayS() : '', ago = KT ? KT.ago() : '';
+    const tr = {};
+    if (KT) {
+      const prev = month(now, -1), billed = m => rows('invoices').filter(i => i.released_at && String(i.period || '').slice(0, 7) === m).reduce((s, i) => s + i.total_cents, 0);
+      const u0 = KT.unpaidOn(now), u1 = KT.unpaidOn(ago);
+      tr.rent = KT.chip(billed(d.ym), billed(prev), {kind: 'pct', better: 'up', tip: 'Compared with last month'});
+      tr.recv = KT.chip(KT.receivedBetween(d.ym + '-01', now), KT.receivedBetween(prev + '-01', ago), {kind: 'pct', better: 'up', tip: 'Compared with the same days last month'});
+      tr.open = KT.chip(KT.sumOpen(u0.notLate), KT.sumOpen(u1.notLate), {kind: 'pct', better: 'down'});
+      tr.late = KT.chip(KT.sumOpen(u0.overdue), KT.sumOpen(u1.overdue), {kind: 'pct', better: 'down'});
+    }
+    const fig = (title, value, sub, ic, tone, go, chip = '') => `<button type="button" class="kcard ${tone}" ${go}><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value fh-money"><span translate="no">${money(value)}</span>${chip}</span><span class="kcard-foot">${e(T(sub))}</span></span></button>`;
     const figs = `<div class="kcards fh-figs">
-      ${fig('Rent this month', sum(d.thisMonth), d.thisMonth.length === 1 ? '1 invoice' : `${d.thisMonth.length} invoices`, 'file', 'k-green', 'data-fh-go="invoices"')}
-      ${fig('Received', d.received, d.payments === 1 ? '1 payment' : `${d.payments} payments`, 'check', 'k-green', 'data-fh-go="payments"')}
-      ${fig('Outstanding', sum(d.notLate), d.notLate.length === 1 ? '1 invoice' : `${d.notLate.length} invoices`, 'clock', 'k-amber', 'data-fh-go="invoices"')}
-      ${fig('Overdue', sum(d.overdue), d.overdue.length === 1 ? '1 invoice' : `${d.overdue.length} invoices`, 'shield', 'k-red', 'data-fh-go="invoices" data-fh-tab="overdue"')}</div>`;
+      ${fig('Rent this month', sum(d.thisMonth), d.thisMonth.length === 1 ? '1 invoice' : `${d.thisMonth.length} invoices`, 'file', 'k-green', 'data-fh-go="invoices"', tr.rent)}
+      ${fig('Received', d.received, d.payments === 1 ? '1 payment' : `${d.payments} payments`, 'check', 'k-green', 'data-fh-go="payments"', tr.recv)}
+      ${fig('Outstanding', sum(d.notLate), d.notLate.length === 1 ? '1 invoice' : `${d.notLate.length} invoices`, 'clock', 'k-amber', 'data-fh-go="invoices"', tr.open)}
+      ${fig('Overdue', sum(d.overdue), d.overdue.length === 1 ? '1 invoice' : `${d.overdue.length} invoices`, 'shield', 'k-red', 'data-fh-go="invoices" data-fh-tab="overdue"', tr.late)}</div>`;
     const late = lateFrom();
     const list = d.openInv.slice().sort((a, b) => String(a.i.due_date).localeCompare(String(b.i.due_date))).slice(0, 8);
     const body = list.map(({i, open}) => {

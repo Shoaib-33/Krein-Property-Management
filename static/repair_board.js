@@ -88,12 +88,14 @@
     const cases = window.kreinHomes && kreinHomes.openCases ? kreinHomes.openCases() : [];
     const tribunal = cases.filter(k => /huurcommissie/i.test(k.kind || '')).length;
     const insp = rows('inspections').filter(i => i.status === 'draft').length;
-    const fig = (attr, title, n, ic, tone, on) => `<button type="button" class="kcard ${tone}${on ? ' on' : ''}" ${attr}><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value"><span translate="no">${n}</span></span></span></button>`;
-    const figs = `<div class="kcards rb-figs">${fig('data-rbf-set=""', 'Open repairs', open.length, 'wrench', 'k-green', !f.prio && !f.due && !f.status && !f.cat && !f.who)}
-      ${fig('data-rbf-set="prio:high"', 'High priority', open.filter(r => PRIO(r)[2] === 'high').length, 'shield', 'k-red', f.prio === 'high')}
-      ${fig('data-rbf-set="due:week"', 'Due this week', open.filter(r => dueOf(r) && dueOf(r) <= week).length, 'calendar', 'k-amber', f.due === 'week')}
-      ${fig('data-page-go="open-work"', 'Rent tribunal', tribunal, 'chart', 'k-violet', false)}
-      ${fig('data-page-go="inspections"', 'Inspections', insp, 'search', 'k-blue', false)}</div>`;
+    const KT = window.kreinTrend;
+    const trend = test => { if (!KT) return ''; const n = d => rows('repairs').filter(r => KT.openOn(r, d) && test(r, d)).length; return KT.chip(n(KT.todayS()), n(KT.ago()), {better: 'down'}); };
+    const fig = (attr, title, n, ic, tone, on, chip = '') => `<button type="button" class="kcard ${tone}${on ? ' on' : ''}" ${attr}><span class="kcard-icon">${icon(ic)}</span><span class="kcard-body"><span class="kcard-title">${e(title)}</span><span class="kcard-value"><span translate="no">${n}</span>${chip}</span></span></button>`;
+    const figs = `<div class="kcards rb-figs">${fig('data-rbf-set=""', 'Open repairs', open.length, 'wrench', 'k-green', !f.prio && !f.due && !f.status && !f.cat && !f.who, trend(() => true))}
+      ${fig('data-rbf-set="prio:high"', 'High priority', open.filter(r => PRIO(r)[2] === 'high').length, 'shield', 'k-red', f.prio === 'high', trend(r => PRIO(r)[2] === 'high'))}
+      ${fig('data-rbf-set="due:week"', 'Due this week', open.filter(r => dueOf(r) && dueOf(r) <= week).length, 'calendar', 'k-amber', f.due === 'week', trend((r, d) => dueOf(r) && dueOf(r) <= KT.addDays(d, 7)))}
+      ${fig('data-page-go="open-work"', 'Rent tribunal', tribunal, 'chart', 'k-violet', false, KT ? KT.none() : '')}
+      ${fig('data-page-go="inspections"', 'Inspections', insp, 'search', 'k-blue', false, KT ? KT.none() : '')}</div>`;
     const sel = (k, label, first, opts) => `<label class="hl-filter"><span>${e(label)}</span><select data-rbf="${k}" aria-label="${e(label)}"><option value="">${e(first)}</option>${opts.map(([v, t]) => `<option value="${e(v)}" ${f[k] === v ? 'selected' : ''}>${e(t)}</option>`).join('')}</select></label>`;
     const cats = [...new Set(all.map(r => r.category).filter(Boolean))].sort();
     const people = [...new Set(all.map(who).filter(Boolean))].sort((a, b) => a.localeCompare(b));

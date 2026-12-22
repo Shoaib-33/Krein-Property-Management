@@ -208,12 +208,15 @@
       money_ ? act('wallet', 'k-red', 'Follow up rent payments', late.length, {page: 'invoices', tab: 'overdue'}) : act('clock', 'k-red', 'Finish overdue tasks', d.overdue.length, {page: 'tasks'})].join('');
     const today_ = `<section class="panel nd-today"><div class="panel-header"><div><h2>${icon('check')} Actions today</h2><p>Tasks that need your attention today.</p></div></div><div class="nd-acts">${acts}</div></section>`;
     // 2. four figures
-    const fig = (ic, tone, title, value, foot, link, go) => `<section class="nd-fig ${tone}"><div class="nd-fig-head"><span class="kcard-icon">${icon(ic)}</span><h3>${e(title)}</h3></div>
-      <div class="nd-fig-value" translate="no">${e(value)}</div><p class="nd-fig-foot">${foot}</p><button type="button" class="nd-fig-link" ${goto(go)}><span>${e(link)}</span> ${icon('arrow')}</button></section>`;
-    const figs = `<div class="nd-figs">${fig('wrench', 'k-violet', 'Open maintenance reports', d.repairs.length, `<span translate="no">${d.repairs.length - spoed}</span> <span>${T('regular')}</span> · <span translate="no">${spoed}</span> <span>${T('urgent')}</span>`, 'View reports', {page: repairPage()})}
+    const KT = window.kreinTrend;
+    const repChip = KT ? (() => { const n = d => rows('repairs').filter(r => KT.openOn(r, d)).length; return KT.chip(n(KT.todayS()), n(KT.ago()), {better: 'down'}); })() : '';
+    const lateChip = KT && money_ ? KT.chip(KT.sumOpen(KT.unpaidOn(KT.todayS()).overdue), KT.sumOpen(KT.unpaidOn(KT.ago()).overdue), {better: 'down', kind: 'money'}) : '';
+    const fig = (ic, tone, title, value, foot, link, go, chip = '') => `<section class="nd-fig ${tone}"><div class="nd-fig-head"><span class="kcard-icon">${icon(ic)}</span><h3>${e(title)}</h3></div>
+      <div class="nd-fig-value"><span translate="no">${e(value)}</span>${chip}</div><p class="nd-fig-foot">${foot}</p><button type="button" class="nd-fig-link" ${goto(go)}><span>${e(link)}</span> ${icon('arrow')}</button></section>`;
+    const figs = `<div class="nd-figs">${fig('wrench', 'k-violet', 'Open maintenance reports', d.repairs.length, `<span translate="no">${d.repairs.length - spoed}</span> <span>${T('regular')}</span> · <span translate="no">${spoed}</span> <span>${T('urgent')}</span>`, 'View reports', {page: repairPage()}, repChip)}
       ${fig('file', 'k-amber', 'Missing contracts', d.missing.length, `<span>${T('Tenants without a valid contract')}</span>`, 'Complete contracts', {page: 'tenants', tenants: 'nocontract'})}
       ${fig('leaf', 'k-green', 'Missing energy labels', d.noLabel.length, `<span>${T('Homes without an energy label')}</span>`, 'Register energy labels', {homes: {missing: 'label'}})}
-      ${money_ ? fig('wallet', 'k-red', 'Rent in arrears', money(lateSum), `<span translate="no">${late.length}</span> <span>${T(late.length === 1 ? 'open payment' : 'open payments')}</span>`, 'Follow up payments', {page: 'invoices', tab: 'overdue'})
+      ${money_ ? fig('wallet', 'k-red', 'Rent in arrears', money(lateSum), `<span translate="no">${late.length}</span> <span>${T(late.length === 1 ? 'open payment' : 'open payments')}</span>`, 'Follow up payments', {page: 'invoices', tab: 'overdue'}, lateChip)
         : fig('clock', 'k-red', 'Overdue tasks', d.overdue.length, `<span>${T('Tasks past their date')}</span>`, 'View tasks', {page: 'tasks'})}</div>`;
     // 3. deadlines (14 days, and what is late) and this week's appointments
     const evs = cal.d ? cal.d.events.filter(x => !x.done) : [];
