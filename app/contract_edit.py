@@ -2,7 +2,9 @@
 
 Edit: the end date, the agreed deposit and the monthly rent (basic rent and service charge). The signing and start
 date and the rent history are locked in the database (they are the legal record of the tenancy), so a different rent is
-saved as a new rent from a chosen date, the way a rent increase is; invoices that already exist keep their amounts.
+saved as a new rent from a date, the way a rent increase is; invoices that already exist keep their amounts. Without a
+date the new rent starts on the first month that has no invoice yet; a date before the tenancy started means its start.
+A new rent from the same date as an earlier one corrects that rent (the old amounts stay in the audit log).
 A contract with a wrong start or signing date is deleted and recorded again (possible until something happened on it).
 
 Delete: for a contract entered by mistake, before anything happened on it. A contract with invoices sent to the tenant,
@@ -87,21 +89,34 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
         versions = conn.execute('SELECT * FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (contract_id,)).fetchall()
         past = [v for v in versions if v['effective_from'] <= today]
         current = past[-1] if past else (versions[0] if versions else None)
-        rent_from = None
+        rent_from, corrected = None, None
         if not current or (current['basic_cents'], current['service_cents']) != (basic, service):
-            rent_from = _day(data, 'rent_from', 'date the new rent applies from') if current else c['start_date']
-            if rent_from < c['start_date'] or (c['end_date'] and rent_from > (end or c['end_date'])):
-                raise HTTPException(422, 'The new rent must start within the tenancy.')
-            if any(v['effective_from'] == rent_from for v in versions):
-                raise HTTPException(409, 'There is already a rent from that date. Choose another date, or delete and record the contract again if it was entered wrongly.')
+            # no date given: from the first month that has no invoice yet (invoices already made keep their amounts)
+            rent_from = _day(data, 'rent_from', 'date the new rent applies from', required=False) if current else c['start_date']
+            if not rent_from:
+                last = conn.execute('SELECT MAX(period) FROM invoices WHERE contract_id=?', (contract_id,)).fetchone()[0]
+                first = date.fromisoformat(f'{last}-01') if last else None
+                rent_from = (date(first.year + first.month // 12, first.month % 12 + 1, 1).isoformat() if first else today[:8] + '01')
+            rent_from = max(rent_from, c['start_date'])   # a date before the tenancy started: from its start
+            if c['end_date'] and rent_from > (end or c['end_date']):
+                raise HTTPException(422, f'The new rent would start on {rent_from}, after the tenancy ends. Choose an earlier date.')
+            same = next((v for v in versions if v['effective_from'] == rent_from), None)
+            if same:   # a correction of the rent from that date: it replaces that rent (the old amounts stay in the audit log)
+                corrected = {'basic_cents': same['basic_cents'], 'service_cents': same['service_cents']}
+                conn.execute('INSERT INTO record_deletion VALUES(1)')
+                try:
+                    conn.execute('DELETE FROM rent_versions WHERE id=?', (same['id'],))
+                finally:
+                    conn.execute('DELETE FROM record_deletion')
             conn.execute('INSERT INTO rent_versions(company_id,contract_id,effective_from,basic_cents,service_cents,created_at,created_by) VALUES(?,?,?,?,?,?,?)',
                          (c['company_id'], contract_id, rent_from, basic, service, now(), user['id']))
         invoiced = conn.execute('SELECT 1 FROM invoices WHERE contract_id=? AND period>=?', (contract_id, (rent_from or '9999')[:7])).fetchone()
         audit(conn, user['id'], c['company_id'], 'edited', 'contract', contract_id,
               {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'], 'pay_at_end': c['pay_at_end'],
                           'basic_cents': current['basic_cents'] if current else None, 'service_cents': current['service_cents'] if current else None},
-               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from}})
-    return {'ok': True, 'invoices': bool(invoiced)}
+               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from},
+               **({'corrected_rent': corrected} if corrected else {})})
+    return {'ok': True, 'invoices': bool(invoiced), 'rent_from': rent_from, 'corrected': bool(corrected)}
 
 
 # what makes a contract part of the records: it then has to be ended, not deleted

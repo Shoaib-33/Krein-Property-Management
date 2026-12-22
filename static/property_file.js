@@ -390,11 +390,12 @@ window.kreinCases = (() => {
         ['end_date', 'End date (empty: open-ended)', 'date', {value: c.end_date || '', required: false}],
         ['deposit', 'Agreed deposit (€)', 'number', {value: amt(c.deposit_cents) || '0', step: '0.01'}],
         ['basic_rent', 'Basic monthly rent (€)', 'number', {value: amt(c.basic_cents), step: '0.01'}], ['service_charge', 'Monthly service charge (€)', 'number', {value: amt(c.service_cents) || '0', step: '0.01'}],
-        ['rent_from', 'A changed rent applies from', 'date', {value: today().slice(0, 8) + '01', required: false, hint: 'Only used when you change the rent. The rent history is kept.'}],
+        ['rent_from', 'A changed rent applies from (optional)', 'date', {value: '', required: false, hint: 'Leave empty: from the first month that has no invoice yet. The rent history is kept; invoices already made keep their amount.'}],
         selectField('pay_at_end', 'When is the rent paid? (as the contract says)', [['0', 'In advance, by the start of the month'], ['1', 'At the end of the month, for that month']], {value: c.pay_at_end ? '1' : '0', wide: true, hint: 'Invoices are then due on the first or on the last day of the month. Draft invoices not sent yet follow; sent invoices keep their date.'})],
         async data => { const r = await api(`/api/contracts/${c.id}/edit`, {method: 'POST', body: data}); ui.file = null; load(); refresh();
-          if (r.invoices) setTimeout(() => toast('Contract saved. Invoices already made keep their amount; a new rent applies to the next invoices.'), 50); },
-        {intro: `Signed ${e(day(c.signed_on))}, starts ${e(day(c.start_date))}. The signing and start date are locked: if one of them is wrong, delete the contract and record it again (possible until invoices were sent or payments came in).`,
+          if (r.rent_from) setTimeout(() => toast(`${r.corrected ? 'Rent corrected' : 'New rent saved'}, from ${day(r.rent_from)}.${r.invoices ? ' Invoices already made keep their amount.' : ''}`), 50);
+          else if (r.invoices) setTimeout(() => toast('Contract saved. Invoices already made keep their amount; a new rent applies to the next invoices.'), 50); },
+        {intro: `${(((ui.file.rent || {}).history) || []).filter(h => h.contract_id === c.id && h.effective_from > today()).map(h => `<p class="notice"><strong><span>Coming rent</span>: <span translate="no">${money(h.basic_cents + h.service_cents)}</span> <span>from</span> <span translate="no">${e(day(h.effective_from))}</span></strong><br><span>The amounts below are the current rent. To change the coming rent, enter its date again.</span></p>`).join('')}Signed ${e(day(c.signed_on))}, starts ${e(day(c.start_date))}. The signing and start date are locked: if one of them is wrong, delete the contract and record it again (possible until invoices were sent or payments came in).`,
           submit: 'Save', success: 'Contract saved.'});
     } else if (act === 'c-delete') {
       const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id));

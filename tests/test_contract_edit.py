@@ -68,6 +68,37 @@ class ContractEditTests(unittest.TestCase):
         self.assertEqual(bad.status_code, 422)
         self.assertEqual(self.login('tenant@krein.local').post(f'/api/contracts/{cid}/edit', json={}).status_code, 403)
 
+    def test_change_the_rent_without_a_date_and_correct_it(self):
+        """The boss: changing the rent needed a date and sometimes gave a red error."""
+        from app.main import issue_month
+        pid, cid, _ = self.new_contract()
+        with db.transaction() as conn:
+            issue_month(conn, 1, '2027-02', 1, only_contracts={cid}, draft=True)
+        edit = lambda **k: self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '0', 'service_charge': '200', **k})
+
+        def history():
+            with db.connect() as conn:
+                return [tuple(r) for r in conn.execute('SELECT effective_from,basic_cents FROM rent_versions WHERE contract_id=? ORDER BY effective_from', (cid,))]
+        # no date: from the first month without an invoice (February 2027 is already made)
+        r = edit(basic_rent='1200')
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()['rent_from'], r.json()['corrected']), ('2027-03-01', False))
+        # the same date again: a correction of that rent, not a red error
+        r = edit(basic_rent='1210', rent_from='2027-03-01')
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertTrue(r.json()['corrected'])
+        self.assertEqual(history(), [('2023-04-01', 115000), ('2027-03-01', 121000)])
+        with db.connect() as conn:
+            log = conn.execute("SELECT payload FROM audit WHERE entity='contract' AND entity_id=? ORDER BY id DESC LIMIT 1", (cid,)).fetchone()[0]
+        self.assertIn('120000', log)   # the corrected amount stays in the audit log
+        # a date before the tenancy started means its start: here that corrects the first rent
+        r = edit(basic_rent='1210', service_charge='150', rent_from='2020-01-01')
+        self.assertEqual((r.status_code, r.json()['rent_from']), (200, '2023-04-01'))
+        self.assertEqual(history(), [('2023-04-01', 121000), ('2027-03-01', 121000)])
+        # invoices already made keep their amount
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT basic_cents FROM invoices WHERE contract_id=? AND period='2027-02'", (cid,)).fetchone()[0], 115000)
+
     def test_delete_a_contract_entered_by_mistake_keeps_its_document(self):
         pid, cid, doc = self.new_contract()
         r = self.manager.post(f'/api/contracts/{cid}/delete', json={})
