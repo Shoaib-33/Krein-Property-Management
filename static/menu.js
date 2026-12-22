@@ -12,7 +12,7 @@
     ['homes', 'Homes', 'building', ['properties']],
     ['tenants', 'Tenants', 'users', ['tenants', 'registrations']],
     ['contracts', 'Contracts', 'file', ['contracts', 'rent', 'documents']],
-    ['work', 'Maintenance & tasks', 'wrench', ['repairs', 'open-work', 'inspections', 'tasks', 'contractors', 'automation']],
+    ['work', 'Maintenance & tasks', 'wrench', ['repairs', 'taskboard', 'open-work', 'inspections', 'tasks', 'contractors', 'automation']],
     ['comm', 'Communication', 'message', ['portal-inbox', 'communications', 'tenant-messages', 'templates']],
     ['owners', 'Owners & VvE', 'building', ['owners', 'statements', 'enquiries']],
     ['finance', 'Finances', 'wallet', ['invoices', 'invoicing', 'payments', 'bank', 'arrears', 'deposits', 'service', 'reports']],

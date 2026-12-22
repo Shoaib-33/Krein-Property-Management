@@ -9,7 +9,7 @@
   // menu page -> feature key (same keys as FEATURES in app/access.py)
   const PAGE = {properties: 'properties', tenants: 'tenants', contracts: 'contracts', owners: 'owners', invoices: 'invoices', invoicing: 'invoices', payments: 'payments', bank: 'bank', arrears: 'arrears',
     deposits: 'deposits', service: 'service', rent: 'rent', statements: 'statements', repairs: 'repairs', inspections: 'inspections', communications: 'communications',
-    'portal-inbox': 'inbox', contractors: 'contractors', documents: 'documents', tasks: 'tasks', automation: 'automation', templates: 'templates', reports: 'reports', settings: 'settings'};
+    'portal-inbox': 'inbox', contractors: 'contractors', documents: 'documents', tasks: 'tasks', taskboard: 'tasks', automation: 'automation', templates: 'templates', reports: 'reports', settings: 'settings'};
   // ---------- /developer: the developer's own sign-in and console (its own session, next to an admin session in the same browser)
   const DEV = location.pathname === '/developer';
   if (DEV) {

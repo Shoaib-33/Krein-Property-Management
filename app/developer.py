@@ -240,6 +240,7 @@ def rename_company(company_id: int, data: dict, user=Depends(current_user)):
 # The audit log keeps every earlier event and records the deletion itself, with the reason.
 KEEP = {('bank_lines', 'tenant_id'), ('bank_lines', 'invoice_id'), ('contractors', 'agreement_document_id'), ('valuations', 'document_id'),
         ('documents', 'folder_id'),
+        ('team_tasks', 'property_id'), ('team_tasks', 'assignee_id'), ('team_tasks', 'created_by'),   # a team task stays when its home or person goes
         ('appointments', 'property_id'), ('appointments', 'owner_id'),   # an appointment stays when its home or person goes   # a deleted home's folder lets go of the files in it, it never takes them along
         ('cost_lines', 'document_id'), ('owner_expenses', 'document_id'), ('contractor_agreement_submissions', 'document_id'),
         # emails stay in the mailbox (back to Unassigned) when their home, tenancy, case or team member goes; a deleted tenant's emails go too

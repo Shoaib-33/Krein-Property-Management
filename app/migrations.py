@@ -666,6 +666,18 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V82: the team's own small tasks (app/team_tasks.py), a board under Maintenance & tasks: To do, In progress, Waiting, Done
+V82 = '''
+CREATE TABLE team_tasks (
+ id INTEGER PRIMARY KEY,
+ company_id INTEGER NOT NULL REFERENCES companies(id), title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo','doing','waiting','done')),
+ assignee_id INTEGER REFERENCES users(id), property_id INTEGER REFERENCES properties(id), due_date TEXT,
+ created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT, done_at TEXT
+);
+CREATE INDEX team_tasks_company ON team_tasks(company_id, status)
+'''
+
 # V81: a closed repair keeps who did the work (a contractor, the caretaker, the tenant ...), for the maintenance history
 V81 = '''
 ALTER TABLE repairs ADD COLUMN completed_by TEXT NOT NULL DEFAULT ''
@@ -1351,6 +1363,16 @@ ALTER TABLE contracts ADD COLUMN pay_at_end INTEGER NOT NULL DEFAULT 0;
     81: '''
 ALTER TABLE repairs ADD COLUMN completed_by TEXT NOT NULL DEFAULT '';
 ''',
+    82: '''
+CREATE TABLE team_tasks (
+ id BIGSERIAL PRIMARY KEY,
+ company_id BIGINT NOT NULL REFERENCES companies(id), title TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo','doing','waiting','done')),
+ assignee_id BIGINT REFERENCES users(id), property_id BIGINT REFERENCES properties(id), due_date TEXT,
+ created_by BIGINT REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT, done_at TEXT
+);
+CREATE INDEX team_tasks_company ON team_tasks(company_id, status);
+''',
     78: '''
 CREATE TABLE rent_overrides (
  id BIGSERIAL PRIMARY KEY,
@@ -1947,6 +1969,11 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (81, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=82').fetchone():
+            for statement in V82.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (82, now()))
         conn.commit()
     except Exception:
         conn.rollback()

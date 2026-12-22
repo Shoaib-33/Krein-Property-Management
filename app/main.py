@@ -2393,6 +2393,8 @@ from .ip_allowlist import router as ip_allowlist_router
 app.include_router(ip_allowlist_router)
 from .repair_help import router as repair_help_router
 app.include_router(repair_help_router)
+from .team_tasks import router as team_tasks_router
+app.include_router(team_tasks_router)
 from .agenda import router as agenda_router
 app.include_router(agenda_router)
 from .company_move import router as company_move_router

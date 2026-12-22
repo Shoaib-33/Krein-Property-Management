@@ -54,7 +54,7 @@ FEATURES = [
     ('inbox', 'Tenant inbox (messages & requests)', 'Operations', ('admin', 'manager', 'landlord'), ['portal-inbox'], [r'/api/portal/messages', r'/api/inbox', r'/api/tickets', r'/api/requests/']),
     ('contractors', 'Contractors', 'Operations', ('admin', 'manager', 'property'), ['contractors'], [r'/api/contractors', r'/api/contractor-agreements']),
     ('documents', 'Documents page', 'Operations', ALL, ['documents'], []),
-    ('tasks', 'Tasks & compliance', 'Operations', ALL, ['tasks'], [r'/api/records/tasks', r'/api/tasks']),
+    ('tasks', 'Tasks & compliance', 'Operations', ALL, ['tasks', 'taskboard'], [r'/api/records/tasks', r'/api/tasks', r'/api/team-tasks']),
     ('automation', 'Automation', 'Operations', ('admin', 'manager'), ['automation'], [r'/api/automation']),
     ('templates', 'Templates & fields', 'Operations', ('admin', 'manager', 'property'), ['templates'], [r'/api/templates', r'/api/custom-fields']),
     # ---- administration
