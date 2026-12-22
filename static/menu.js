@@ -13,11 +13,14 @@
     ['tenants', 'Tenants', 'users', ['tenants', 'registrations']],
     ['contracts', 'Contracts', 'file', ['contracts', 'rent', 'documents']],
     ['work', 'Maintenance & tasks', 'wrench', ['repairs', 'taskboard', 'open-work', 'inspections', 'tasks', 'contractors', 'automation']],
+    ['finance', 'Finances', 'wallet', ['finance-home', 'invoices', 'invoicing', 'payments', 'bank', 'arrears', 'deposits', 'service', 'reports']],
     ['comm', 'Communication', 'message', ['portal-inbox', 'communications', 'templates']],
     ['owners', 'Owners & VvE', 'building', ['owners', 'statements', 'enquiries']],
-    ['finance', 'Finances', 'wallet', ['finance-home', 'invoices', 'invoicing', 'payments', 'bank', 'arrears', 'deposits', 'service', 'reports']],
     ['settings', 'Settings', 'settings', ['settings', 'admins', 'access', 'platform']],
   ];
+  // menu headings following the boss's design (22-12); the heading goes above the first section of its group the user can see
+  const FIN_GROUP = ['finance', 'comm', 'owners', 'settings'];
+  const groupOf = key => FIN_GROUP.includes(key) ? 'FINANCE' : 'WORKSPACE';
   const FALLBACK = {WORKSPACE: 'dash', FINANCE: 'finance', OPERATIONS: 'work', ADMINISTRATION: 'settings'};
   const HELP = {   // [English, Dutch], shown when hovering a section
     dash: ['Key figures, actions that need attention and upcoming deadlines.', 'Kerncijfers, acties die aandacht nodig hebben en aankomende deadlines.'],
@@ -58,14 +61,15 @@
     const nav = document.querySelector('.sidebar nav');
     if (!nav || !state.me || !state.company) return;
     const secs = layout(), here = sectionOf(secs, state.page);
-    const items = secs.map(s => {
+    const items = secs.map((s, i) => {
       // Maintenance always opens on the repair board (boss, 14-12); the other sections reopen the tab used last
       const target = s.key !== 'work' && s.pages.some(p => p.id === last[s.key]) ? last[s.key] : s.pages[0].id;
       const tip = (HELP[s.key] || [])[nl() ? 1 : 0] || '';
-      return `<button class="nav-item${s === here ? ' active' : ''}${s.key === 'settings' ? ' nav-settings' : ''}" data-action="navigate" data-page="${target}" data-msection="${s.key}" title="${e(tip)}" ${s === here ? 'aria-current="page"' : ''}>${icon(s.ic)}<span>${e(tr(s.label))}</span>${badge(sum(s), urgent(s))}</button>`;
+      const g = groupOf(s.key), head = i === 0 || groupOf(secs[i - 1].key) !== g ? `<div class="nav-label">${e(tr(g))}</div>` : '';
+      return head + `<button class="nav-item${s === here ? ' active' : ''}" data-action="navigate" data-page="${target}" data-msection="${s.key}" title="${e(tip)}" ${s === here ? 'aria-current="page"' : ''}>${icon(s.ic)}<span>${e(tr(s.label))}</span>${badge(sum(s), urgent(s))}</button>`;
     });
     nav.classList.add('menu9');
-    nav.innerHTML = `<div class="nav-label">${e(tr('MAIN MENU'))}</div>${items.join('')}`;
+    nav.innerHTML = items.join('');
     // the pages of this section, as tabs at the top of the page
     const main = document.getElementById('main');
     main?.querySelector(':scope > .subnav')?.remove();
