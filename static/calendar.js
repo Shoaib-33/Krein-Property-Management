@@ -200,7 +200,7 @@
     const msgs = ai.chat.map((m, i) => `<div class="cal-ai-msg ${m.role}"><p>${e(m.text)}</p>${m.appt ? aiCard(m.appt, i) : ''}</div>`).join('');
     return `<aside class="panel cal-ai" aria-label="Ask the AI"><div class="cal-ai-head"><strong>${icon('message')} Ask the AI</strong><button type="button" class="icon-button" data-cal="ai-close" aria-label="Close">${icon('close')}</button></div>
       <div class="cal-ai-log" id="cal-ai-log">${ai.chat.length ? msgs : intro}${ai.busy ? '<div class="cal-ai-msg assistant"><p class="muted">Thinking…</p></div>' : ''}</div>
-      <form class="cal-ai-form" id="cal-ai-form"><textarea id="cal-ai-input" rows="2" maxlength="600" placeholder="For example: Tuesday 10:00 viewing at Edisonstraat 108 with Daan">${e(ai.text)}</textarea>
+      <form class="cal-ai-form" id="cal-ai-form"><textarea id="cal-ai-input" rows="2" maxlength="600" placeholder="${e(window.kreinT ? kreinT('For example: Tuesday 10:00 viewing at Edisonstraat 108 with Daan') : 'For example: Tuesday 10:00 viewing at Edisonstraat 108 with Daan')}">${e(ai.text)}</textarea>
       <button type="submit" class="button primary" ${ai.busy ? 'disabled' : ''}>Send</button></form><small class="muted cal-ai-note">The AI suggests; nothing is saved until you press Add. It sees the team, the homes and the appointments, no tenant details.</small></aside>`;
   }
   async function aiSend(text) {

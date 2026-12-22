@@ -63,24 +63,28 @@
     return H + `<div class="tb-bar">${show}</div><div class="rb tb"><div class="status-board">${cols}</div></div>`;
   }
 
-  function form(t, status) {
+  function form(t, status, draft) {   // draft: a new task filled in by the AI (static/work_ai.js)
     const people = (tb.d && tb.d.people) || [];
+    const v = t || draft;
     const homes = rows('properties').map(p => [p.id, p.name]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
     const me = people.some(p => p.id === state.me.id) ? state.me.id : '';
-    const fields = [['title', 'What needs doing', 'text', {wide: true, value: t ? t.title : '', placeholder: 'For example: order a new key for the front door'}],
-      ['note', 'Note', 'textarea', {wide: true, required: false, value: t ? t.note : ''}],
-      selectField('assignee_id', 'Who does it', [['', 'Nobody yet'], ...people.map(p => [p.id, p.name])], {value: t ? t.assignee_id || '' : me, required: false}),
-      ['due_date', 'Done by (optional)', 'date', {value: t ? t.due_date || '' : '', required: false}],
-      selectField('property_id', 'Home (optional)', homes, {value: t ? t.property_id || '' : '', optional: true, required: false, wide: true}),
+    const fields = [['title', 'What needs doing', 'text', {wide: true, value: v ? v.title : '', placeholder: 'For example: order a new key for the front door'}],
+      ['note', 'Note', 'textarea', {wide: true, required: false, value: v ? v.note || '' : ''}],
+      selectField('assignee_id', 'Who does it', [['', 'Nobody yet'], ...people.map(p => [p.id, p.name])], {value: t ? t.assignee_id || '' : draft ? draft.assignee_id || '' : me, required: false}),
+      ['due_date', 'Done by (optional)', 'date', {value: v ? v.due_date || '' : '', required: false}],
+      selectField('property_id', 'Home (optional)', homes, {value: v ? v.property_id || '' : '', optional: true, required: false, wide: true}),
       selectField('status', 'Column', COLS.map(c => [c[0], c[1]]), {value: t ? t.status : status || 'todo'})];
     formModal(t ? 'Task' : 'New task', fields, async data => {
       if (t) await api(`/api/team-tasks/${t.id}`, {method: 'POST', body: data});
       else await api('/api/team-tasks', {method: 'POST', body: {...data, company_id: state.company}});
       await load(true);
     }, {submit: t ? 'Save' : 'Add task', success: t ? 'Task saved.' : 'Task added.',
-      intro: t ? `<p class="muted">Added by ${e(t.created_by_name || '—')} on ${e(day(t.created_at))}.</p>` : ''});
+      intro: draft ? '<p class="muted">Filled in by the AI. Check it and press Add task.</p>' : t ? `<p class="muted">Added by ${e(t.created_by_name || '—')} on ${e(day(t.created_at))}.</p>` : ''});
     if (t) document.querySelector('#record-form .modal-footer')?.insertAdjacentHTML('afterbegin', `<button type="button" class="button danger cal-delete" data-tb="delete" data-id="${t.id}">Delete task</button>`);
   }
+
+  // the AI on this page and the repair board fills in a new task; the team list is loaded first when this board is not open
+  window.kreinTeamBoard = {async fromDraft(draft) { if (!tb.d || tb.company !== state.company) { tb.loading = false; await load(true); } form(null, 'todo', draft); }};
 
   async function move(id, status) {
     const t = tb.d && tb.d.tasks.find(x => x.id === id);
