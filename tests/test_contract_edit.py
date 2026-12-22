@@ -54,10 +54,10 @@ class ContractEditTests(unittest.TestCase):
 
     def test_edit_end_date_deposit_and_rent(self):
         pid, cid, _ = self.new_contract()
-        r = self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '2026-12-23', 'deposit': '2400', 'basic_rent': '1150', 'service_charge': '200'})
+        r = self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '2099-12-23', 'deposit': '2400', 'basic_rent': '1150', 'service_charge': '200'})
         self.assertEqual(r.status_code, 200, r.text)
         c = next(x for x in self.manager.get(f'/api/properties/{pid}/file').json()['contracts'] if x['id'] == cid)
-        self.assertEqual((c['end_date'], c['status'], c['deposit_cents'], c['basic_cents']), ('2026-12-23', 'notice given', 240000, 115000))
+        self.assertEqual((c['end_date'], c['status'], c['deposit_cents'], c['basic_cents']), ('2099-12-23', 'notice given', 240000, 115000))
         # a different rent is a new rent from a date; the earlier rent stays in the history
         r = self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '2400', 'basic_rent': '1200', 'service_charge': '150', 'rent_from': '2025-07-01'})
         self.assertEqual(r.status_code, 200, r.text)

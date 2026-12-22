@@ -797,7 +797,7 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 .rh-months{white-space:normal;max-width:320px;line-height:1.5}
 .rb-table td:first-child{min-width:190px}
 .cal-people{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 20px 12px;font-size:12px;color:var(--muted)}.cal-people>span{display:inline-flex;align-items:center;gap:6px}
-.who-0{--cal:#0f8a5f}.who-1{--cal:#2563eb}.who-2{--cal:#7c3aed}.who-3{--cal:#d97706}.who-4{--cal:#db2777}.who-5{--cal:#0e7490}.who-6{--cal:#65a30d}.who-7{--cal:#b91c1c}
+.who-0{--cal:#0f8a5f}.who-1{--cal:#2563eb}.who-2{--cal:#7c3aed}.who-3{--cal:#d97706}.who-4{--cal:#db2777}.who-5{--cal:#0e7490}.who-6{--cal:#65a30d}.who-7{--cal:#b91c1c}.who-g{--cal:#64748b}.cal-people>.cal-chip .cal-dot{background:var(--cal)}
 .cal-delete{margin-right:auto}
 .cal-with-ai{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
 .cal-ai{position:sticky;top:90px;display:flex;flex-direction:column;max-height:calc(100vh - 120px)}

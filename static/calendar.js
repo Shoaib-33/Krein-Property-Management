@@ -50,11 +50,13 @@
   // the team's own appointments (app/appointments.py): one colour per person
   const people = () => (ui.d && ui.d.people) || [];
   const colourOf = id => { const i = people().findIndex(p => p.id === id); return i < 0 ? '' : ` who-${i % 8}`; };   // the colours are in polish.css
-  const tint = x => x.own && x.owner_id ? colourOf(x.owner_id) : '';
+  // an appointment for nobody in particular is in the "General" calendar (boss, 23-12-2026: Ralph, Johnny and General)
+  const tint = x => !x.own ? '' : x.owner_id ? colourOf(x.owner_id) : ' who-g';
+  const whoKey = x => 'who:' + (x.owner_id || 'g');   // person filter: hidden people are kept in ui.off like the kinds
   const span = x => x.time ? e(x.time) + (x.end_time ? '–' + e(x.end_time) : '') : '';
   const group = x => (TYPES[x.type] || ['', 'task'])[1];
   const label = x => (TYPES[x.type] || [x.type])[0];
-  const shown = () => (ui.d ? ui.d.events : []).filter(x => !ui.off.has(group(x)));
+  const shown = () => (ui.d ? ui.d.events : []).filter(x => !ui.off.has(group(x)) && !(x.own && ui.off.has(whoKey(x))));
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);   // "maandag 16 november" starts with a capital, the month stays small
   const dayName = (s, long = true) => cap(new Intl.DateTimeFormat(locale(), long ? {weekday: 'long', day: 'numeric', month: 'long'} : {weekday: 'short'}).format(at(s)));
   const monthName = m => cap(new Intl.DateTimeFormat(locale(), {month: 'long', year: 'numeric'}).format(at(m + '-01')));
@@ -150,8 +152,11 @@
     all.forEach(x => { counts[group(x)] = (counts[group(x)] || 0) + 1; });
     const chips = `<div class="cal-filters" role="group" aria-label="Show">${GROUPS.filter(([g]) => counts[g]).map(([g, name]) => `<button type="button" class="cal-chip g-${g}${ui.off.has(g) ? ' is-off' : ''}" data-cal-type="${g}" aria-pressed="${!ui.off.has(g)}"><span class="cal-dot"></span>${e(name)} <span class="count">${counts[g]}</span></button>`).join('')}
       ${late ? `<span class="cal-late">${icon('clock')} ${late} past ${late === 1 ? 'its date' : 'their date'}</span>` : ''}</div>`;
-    const who = [...new Set(all.filter(x => x.own && x.owner_id).map(x => x.owner_id))].map(id => people().find(p => p.id === id)).filter(Boolean);
-    const legend = who.length ? `<div class="cal-people">${who.map(p => `<span class="${colourOf(p.id).trim()}"><span class="cal-dot"></span>${e(p.name)}</span>`).join('')}</div>` : '';
+    // one chip per calendar: every team member and General; a click hides or shows that person's appointments
+    const own = all.filter(x => x.own), per = {};
+    own.forEach(x => { per[whoKey(x)] = (per[whoKey(x)] || 0) + 1; });
+    const cals = [...people().map(p => ['who:' + p.id, p.name, colourOf(p.id).trim()]), ['who:g', 'General', 'who-g']];
+    const legend = own.length || people().length > 1 ? `<div class="cal-people" role="group" aria-label="Calendars">${cals.map(([k, name, cls]) => `<button type="button" class="cal-chip ${cls}${ui.off.has(k) ? ' is-off' : ''}" data-cal-type="${k}" aria-pressed="${!ui.off.has(k)}"><span class="cal-dot"></span><span${k === 'who:g' ? '' : ' translate="no"'}>${e(name)}</span> <span class="count">${per[k] || 0}</span></button>`).join('')}</div>` : '';
     const cal = `<section class="panel cal-panel">${bar}${chips}${legend}${ui.view === 'month' ? monthView(list) : wk ? weekView(list) : listView(list)}</section>`;
     if (ai.open && ui.d.ai) { setTimeout(aiAfterRender); return H + `<div class="cal-with-ai">${cal}${aiPanel()}</div>`; }
     return H + cal;
@@ -160,7 +165,7 @@
   function appointmentForm(edit, day, preset, slot) {   // slot: {start, end} from a click on an hour in the week
     const x = edit || preset || null;   // preset: a draft from the AI, saved as a new appointment
     const homes = rows('properties').map(p => [p.id, p.name]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
-    const who = [['', 'Nobody in particular'], ...people().map(p => [p.id, p.name])];
+    const who = [['', 'General (nobody in particular)'], ...people().map(p => [p.id, p.name])];
     const mine = people().some(p => p.id === state.me.id) ? state.me.id : '';
     const fields = [['title', 'Title', 'text', {wide: true, value: x ? x.title : '', placeholder: 'For example: viewing with a new tenant'}],
       ['date', 'Day', 'date', {value: x ? x.date : day || todayS()}],

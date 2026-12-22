@@ -81,7 +81,7 @@
         `<button type="button" class="button small" data-action="invoice-detail" data-id="${i.id}">${e('Open invoice')}</button>`];
     });
     const exp = `<a class="button" href="/api/export?company_id=${state.company}">${icon('down')}<span>Export</span></a>`;
-    return heading('Finances', 'Overview of your rental income, payments and outstanding invoices.', exp + `<button type="button" class="button primary" data-fh-go="invoicing">${icon('file')}<span>Make invoices</span></button>`, company().name || 'FINANCE')
+    return heading('Finances', 'Overview of your rental income, payments and outstanding invoices.', exp + (['admin', 'finance', 'manager'].includes(company().role) ? `<button type="button" class="button" data-fh-remind="1">${icon('bell')}<span>Remind late tenants</span></button>` : '') + `<button type="button" class="button primary" data-fh-go="invoicing">${icon('file')}<span>Make invoices</span></button>`, company().name || 'FINANCE')
       + figs
       + `<section class="panel fh-panel"><header class="fh-head"><span class="kcard-icon">${icon('chart')}</span><div><h2>${e('Rent received, last 6 months')}</h2><p>${e('Received per month (in €)')}</p></div></header>${chart(d.months, d.ym)}</section>`
       + `<section class="panel fh-panel no-table-filter"><header class="fh-head"><span class="kcard-icon">${icon('file')}</span><div><h2>${e('Outstanding invoices')}</h2><p>${e('Invoices that are not (fully) paid.')}</p></div>
@@ -94,6 +94,28 @@
   // bar heights are set from JS (the page's security rules do not allow inline styles)
   const baseShell = render;
   render = (...a) => { const r = baseShell(...a); document.querySelectorAll('.fh-col[data-h]').forEach(b => { b.style.height = Number(b.dataset.h) + '%'; }); document.querySelectorAll('.fh-tick[data-b]').forEach(t => { t.style.bottom = t.dataset.b + '%'; }); return r; };
+  // "Remind late tenants" (boss, 23-12-2026): first an overview of who gets an email and who is left out and why, then send
+  async function remindLate(send) {
+    const r = await api('/api/finance/remind-late', {method: 'POST', body: {company_id: state.company, send}});
+    if (send) { modal('Reminders sent', `<p><span>${e('Reminders queued:')}</span> <strong>${r.reminders}</strong> (${r.tenancies} <span>${e('tenancies')}</span>, ${money(r.open_cents)}).</p><div class="modal-footer"><button type="button" class="button primary" data-action="close-modal">OK</button></div>`); return; }
+    const rows = r.rows.map(x => `<li class="rl-row"><div><strong>${e(x.tenant || '—')}</strong><small>${e(x.home || '')} · <span translate="no">${e(x.number)}</span></small></div>
+      <div class="rl-num"><span class="amount">${money(x.balance_cents)}</span><small>${x.days_late} <span>${e('days late')}</span></small></div>
+      ${x.reason ? `<span class="tl-pay amber"><span>${e(x.reason_label)}</span></span>` : `<span class="tl-pay red"><span>${e('Gets a reminder')}</span></span>`}</li>`).join('');
+    const skipped = r.skipped.map(s => `<li><span>${e(s.label)}</span>: <strong>${s.count}</strong></li>`).join('');
+    modal('Remind late tenants', `<p>${e('Every tenant with a late invoice gets the payment reminder by email, and an alert in the tenant portal.')}</p>
+      ${r.email_ready ? '' : `<div class="notice"><span>${e('Email is not set up on this server, so no reminders can be sent.')}</span></div>`}
+      <p><strong>${r.reminders}</strong> <span>${e('reminders')}</span> · <strong>${r.tenancies}</strong> <span>${e('tenancies')}</span> · <strong>${money(r.open_cents)}</strong> <span>${e('outstanding')}</span></p>
+      ${skipped ? `<p>${e('Left out:')}</p><ul>${skipped}</ul>` : ''}
+      ${rows ? `<ul class="rl-list">${rows}</ul>` : `<p>${e('No tenant is late.')}</p>`}
+      <div class="modal-footer"><button type="button" class="button" data-action="close-modal">Cancel</button><button type="button" class="button primary" data-fh-remind-send="1" ${r.reminders && r.email_ready ? '' : 'disabled'}><span>${e('Send reminders')}</span> (${r.reminders})</button></div>`);
+  }
+  document.addEventListener('click', ev => {
+    const rb = ev.target.closest('[data-fh-remind],[data-fh-remind-send]');
+    if (!rb) return;
+    if (rb.disabled) return;
+    rb.disabled = true;
+    remindLate(rb.hasAttribute('data-fh-remind-send')).catch(err => toast(err.message || 'Something went wrong.')).finally(() => { rb.disabled = false; });
+  });
   document.addEventListener('click', ev => {
     const g = ev.target.closest('[data-fh-go]');
     if (!g) return;
