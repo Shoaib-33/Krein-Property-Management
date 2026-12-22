@@ -814,3 +814,26 @@ small .pg-link.pg-home:hover{color:var(--brand)}
 @media(max-width:1100px){.cal-with-ai{grid-template-columns:1fr}.cal-ai{position:static;max-height:none}}
 /* ending a contract: the invoices after the end date */
 .end-invoices{margin:4px 0 14px}.end-invoices h3{font-size:14px;margin:0 0 8px}.end-invoices ul{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:10px}.end-invoices li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px}.end-invoices li+li{border-top:1px solid var(--line)}.end-invoices li div{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.end-invoices li b{white-space:nowrap}
+
+/* Calendar > Week: the hours down the side, appointments at their time (static/calendar.js weekView) */
+.cal-week{border-top:1px solid var(--line);overflow-x:auto}
+.cw-head,.cw-body{display:grid;grid-template-columns:58px repeat(7,minmax(96px,1fr));min-width:730px}
+.cw-day-head{padding:8px 6px;text-align:center;border-left:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cw-day-head span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.cw-day-head strong{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-size:16px;margin-top:2px}
+.cw-day-head.is-today strong{background:var(--brand);color:#fff}
+.cw-allday-label{font-size:10.5px;color:var(--muted);padding:6px 6px;text-align:right;border-bottom:1px solid var(--line)}
+.cw-allday{display:flex;flex-direction:column;gap:3px;padding:4px;min-height:30px;border-left:1px solid var(--line);border-bottom:2px solid var(--line)}
+.cw-allday.is-today,.cw-col.is-today{background:#f6fbf8}
+.cw-hours{display:flex;flex-direction:column}.cw-hours span{font-size:11px;color:var(--muted);text-align:right;padding:0 8px 0 0;transform:translateY(-7px)}
+.cw-hours span:first-child{visibility:hidden}
+.cw-col{position:relative;border-left:1px solid var(--line);display:flex;flex-direction:column}
+.cw-slot{flex:1;border:0;border-bottom:1px solid #edf2ef;background:none;padding:0;cursor:pointer;min-height:0}
+.cw-slot:hover{background:#eef6f1}
+.cw-ev{position:absolute;display:flex;flex-direction:column;gap:1px;align-items:flex-start;text-align:left;overflow:hidden;border:0;border-left:3px solid var(--cal);border-radius:6px;
+  background:color-mix(in srgb,var(--cal) 15%,#fff);color:#1d2b26;padding:3px 6px;font-size:11.5px;line-height:1.25;cursor:pointer;z-index:1}
+.cw-ev:hover{background:color-mix(in srgb,var(--cal) 25%,#fff);z-index:2}
+.cw-ev b{font-size:10.5px}.cw-ev span{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.cw-ev small{color:var(--muted);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.cw-ev.is-late{border-left-color:#c8372d;background:#fdecea}.cw-ev.is-done{opacity:.5;text-decoration:line-through}
+.cw-now{position:absolute;left:0;right:0;height:2px;background:#c8372d;z-index:3;pointer-events:none}.cw-now::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:#c8372d}

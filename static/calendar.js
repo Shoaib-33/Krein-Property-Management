@@ -1,7 +1,7 @@
 'use strict';
 /* Calendar: every deadline and appointment of the company in one place, each linked to its home or case (case
    deadlines, rent due dates, repair deadlines, contractor appointments, planned maintenance, inspections, contract ends,
-   rent indexation, tasks, energy labels). A month grid or a list; the colours filter by kind.
+   rent indexation, tasks, energy labels). A month grid, a week with the hours of the day, or a list; the colours filter by kind.
    "Connect Google or Outlook" makes a private subscription link; reminders come 7, 3 and 1 days before.
    Server: app/agenda.py. Plugs into app.js without editing it. */
 (() => {
@@ -26,7 +26,8 @@
   const todayS = () => state.data.today || today();
   const nl = () => (window.kreinLang || document.documentElement.lang) === 'nl';
   const locale = () => nl() ? 'nl-NL' : 'en-GB';
-  const ui = {month: todayS().slice(0, 7), view: innerWidth < 760 ? 'list' : 'month', off: new Set(), day: null, d: null, key: '', loading: false, error: '', feedPath: ''};
+  const monday = s => addDays(s, -((at(s).getDay() + 6) % 7));
+  const ui = {month: todayS().slice(0, 7), week: monday(todayS()), view: innerWidth < 760 ? 'list' : 'month', off: new Set(), day: null, d: null, key: '', loading: false, error: '', feedPath: ''};
   try { const saved = JSON.parse(localStorage.getItem('krein_cal') || '{}'); if (saved.view) ui.view = saved.view; (saved.off || []).forEach(x => ui.off.add(x)); } catch { /* storage unavailable */ }
   const remember = () => { try { localStorage.setItem('krein_cal', JSON.stringify({view: ui.view, off: [...ui.off]})); } catch { /* storage unavailable */ } };
 
@@ -87,6 +88,38 @@
     return `<div class="cal-grid" role="grid">${heads}${cells}</div>${dayList}`;
   }
 
+  // the week: the hours of the day down the side, each appointment at its time; things without a time in a row on top.
+  // A click on an empty hour adds an appointment then.
+  const HOUR = 48;   // pixels per hour
+  const mins = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+  function weekView(list) {
+    const days = [0, 1, 2, 3, 4, 5, 6].map(n => addDays(ui.week, n)), t = todayS();
+    const idx = list.map((x, i) => [x, i]).filter(([x]) => days.includes(x.date));
+    const timed = idx.filter(([x]) => x.time), allDay = idx.filter(([x]) => !x.time);
+    let from = 7, to = 20;   // hours shown: 07:00 to 20:00, wider when something is earlier or later
+    timed.forEach(([x]) => { from = Math.min(from, Math.floor(mins(x.time) / 60)); to = Math.max(to, Math.ceil((x.end_time ? mins(x.end_time) : mins(x.time) + 60) / 60)); });
+    to = Math.min(24, Math.max(to, from + 1));
+    const hours = [...Array(to - from).keys()].map(n => from + n);
+    const head = `<div class="cw-corner"></div>${days.map(d => `<div class="cw-day-head${d === t ? ' is-today' : ''}"><span>${e(dayName(d, false))}</span><strong>${Number(d.slice(8))}</strong></div>`).join('')}`;
+    const top = `<div class="cw-allday-label">All day</div>${days.map(d => `<div class="cw-allday${d === t ? ' is-today' : ''}">${allDay.filter(([x]) => x.date === d).map(([x, i]) =>
+      `<button type="button" class="cal-pill g-${group(x)}${tint(x)}${x.done ? ' is-done' : ''}${x.late ? ' is-late' : ''}" data-cal-ev="${i}" title="${e(label(x) + ': ' + x.title + (x.place ? ' – ' + x.place : ''))}">${e(x.title)}</button>`).join('')}</div>`).join('')}`;
+    const cols = days.map(d => {
+      // appointments at the same time sit next to each other
+      const mine = timed.filter(([x]) => x.date === d).map(([x, i]) => ({x, i, s: mins(x.time), e: Math.max(mins(x.time) + 30, x.end_time ? mins(x.end_time) : mins(x.time) + 60)})).sort((a, b) => a.s - b.s || b.e - a.e);
+      const lanes = [];
+      mine.forEach(m => { let k = lanes.findIndex(end => end <= m.s); if (k < 0) { k = lanes.length; lanes.push(0); } lanes[k] = m.e; m.lane = k; });
+      mine.forEach(m => { m.n = Math.max(...mine.filter(o => o.s < m.e && o.e > m.s).map(o => o.lane)) + 1; });
+      const slots = hours.map(h => `<button type="button" class="cw-slot" data-cal-slot="${d}T${pad(h)}:00" aria-label="${e(dayName(d))} ${pad(h)}:00"></button>`).join('');
+      const evs = mine.map(m => `<button type="button" class="cw-ev g-${group(m.x)}${tint(m.x)}${m.x.done ? ' is-done' : ''}${m.x.late ? ' is-late' : ''}" data-cal-ev="${m.i}"
+        data-cw="${(m.s - from * 60) / 60 * HOUR}|${Math.max(20, (m.e - m.s) / 60 * HOUR - 2)}|${m.lane / Math.max(m.n, m.lane + 1) * 100}|${100 / Math.max(m.n, m.lane + 1)}"
+        title="${e(label(m.x) + ': ' + m.x.title + (m.x.place ? ' – ' + m.x.place : ''))}"><b>${span(m.x)}</b><span>${e(m.x.title)}</span>${m.x.place ? `<small>${e(m.x.place)}</small>` : ''}</button>`).join('');
+      const now = d === t ? (() => { const n = new Date(), v = n.getHours() * 60 + n.getMinutes(); return v >= from * 60 && v <= to * 60 ? `<span class="cw-now" data-cw="${(v - from * 60) / 60 * HOUR}"></span>` : ''; })() : '';
+      return `<div class="cw-col${d === t ? ' is-today' : ''}" data-cw-h="${hours.length * HOUR}">${slots}${evs}${now}</div>`;
+    }).join('');
+    const gutter = `<div class="cw-hours">${hours.map(h => `<span>${pad(h)}:00</span>`).join('')}</div>`;
+    return `<div class="cal-week"><div class="cw-head">${head}</div><div class="cw-head cw-top">${top}</div><div class="cw-body">${gutter}${cols}</div></div>`;
+  }
+
   function listView(list) {
     const days = {};
     list.filter(x => x.date.slice(0, 7) === ui.month).forEach(x => (days[x.date] ||= []).push(x));
@@ -104,22 +137,27 @@
     if (ui.error) return H + empty('Could not load the calendar', ui.error);
     const list = shown(), all = ui.d.events;
     const late = all.filter(x => x.late && x.date.slice(0, 7) <= ui.month).length;
-    const bar = `<div class="cal-bar"><div class="cal-nav"><button type="button" class="icon-button" data-cal="prev" aria-label="Previous month">&lsaquo;</button>
-        <h2>${e(monthName(ui.month))}</h2><button type="button" class="icon-button" data-cal="next" aria-label="Next month">&rsaquo;</button>
-        <button type="button" class="button small" data-cal="today" ${ui.month === todayS().slice(0, 7) ? 'disabled' : ''}>Today</button></div>
-      <div class="cal-views" role="group" aria-label="View"><button type="button" class="${ui.view === 'month' ? 'active' : ''}" data-cal-view="month" aria-pressed="${ui.view === 'month'}">Month</button><button type="button" class="${ui.view === 'list' ? 'active' : ''}" data-cal-view="list" aria-pressed="${ui.view === 'list'}">List</button></div></div>`;
+    const wk = ui.view === 'week', end = addDays(ui.week, 6);
+    const weekTitle = () => { const f = o => new Intl.DateTimeFormat(locale(), o).format(at(ui.week)), g = o => new Intl.DateTimeFormat(locale(), o).format(at(end));
+      return ui.week.slice(0, 7) === end.slice(0, 7) ? `${Number(ui.week.slice(8))} – ${g({day: 'numeric', month: 'long', year: 'numeric'})}` : `${f({day: 'numeric', month: 'short'})} – ${g({day: 'numeric', month: 'short', year: 'numeric'})}`; };
+    const isNow = wk ? ui.week === monday(todayS()) : ui.month === todayS().slice(0, 7);
+    const viewBtn = (v, name) => `<button type="button" class="${ui.view === v ? 'active' : ''}" data-cal-view="${v}" aria-pressed="${ui.view === v}">${name}</button>`;
+    const bar = `<div class="cal-bar"><div class="cal-nav"><button type="button" class="icon-button" data-cal="prev" aria-label="${wk ? 'Previous week' : 'Previous month'}">&lsaquo;</button>
+        <h2 translate="no">${e(wk ? weekTitle() : monthName(ui.month))}</h2><button type="button" class="icon-button" data-cal="next" aria-label="${wk ? 'Next week' : 'Next month'}">&rsaquo;</button>
+        <button type="button" class="button small" data-cal="today" ${isNow ? 'disabled' : ''}>Today</button></div>
+      <div class="cal-views" role="group" aria-label="View">${viewBtn('month', 'Month')}${viewBtn('week', 'Week')}${viewBtn('list', 'List')}</div></div>`;
     const counts = {};
     all.forEach(x => { counts[group(x)] = (counts[group(x)] || 0) + 1; });
     const chips = `<div class="cal-filters" role="group" aria-label="Show">${GROUPS.filter(([g]) => counts[g]).map(([g, name]) => `<button type="button" class="cal-chip g-${g}${ui.off.has(g) ? ' is-off' : ''}" data-cal-type="${g}" aria-pressed="${!ui.off.has(g)}"><span class="cal-dot"></span>${e(name)} <span class="count">${counts[g]}</span></button>`).join('')}
       ${late ? `<span class="cal-late">${icon('clock')} ${late} past ${late === 1 ? 'its date' : 'their date'}</span>` : ''}</div>`;
     const who = [...new Set(all.filter(x => x.own && x.owner_id).map(x => x.owner_id))].map(id => people().find(p => p.id === id)).filter(Boolean);
     const legend = who.length ? `<div class="cal-people">${who.map(p => `<span class="${colourOf(p.id).trim()}"><span class="cal-dot"></span>${e(p.name)}</span>`).join('')}</div>` : '';
-    const cal = `<section class="panel cal-panel">${bar}${chips}${legend}${ui.view === 'month' ? monthView(list) : listView(list)}</section>`;
+    const cal = `<section class="panel cal-panel">${bar}${chips}${legend}${ui.view === 'month' ? monthView(list) : wk ? weekView(list) : listView(list)}</section>`;
     if (ai.open && ui.d.ai) { setTimeout(aiAfterRender); return H + `<div class="cal-with-ai">${cal}${aiPanel()}</div>`; }
     return H + cal;
   }
 
-  function appointmentForm(edit, day, preset) {
+  function appointmentForm(edit, day, preset, slot) {   // slot: {start, end} from a click on an hour in the week
     const x = edit || preset || null;   // preset: a draft from the AI, saved as a new appointment
     const homes = rows('properties').map(p => [p.id, p.name]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'nl', {numeric: true}));
     const who = [['', 'Nobody in particular'], ...people().map(p => [p.id, p.name])];
@@ -127,8 +165,8 @@
     const fields = [['title', 'Title', 'text', {wide: true, value: x ? x.title : '', placeholder: 'For example: viewing with a new tenant'}],
       ['date', 'Day', 'date', {value: x ? x.date : day || todayS()}],
       selectField('owner_id', 'Who goes', who, {value: x ? x.owner_id || '' : mine, required: false}),
-      ['start', 'From', 'time', {value: x ? x.time || '' : '09:00', required: false}],
-      ['end', 'Until', 'time', {value: x ? x.end_time || '' : '10:00', required: false}],
+      ['start', 'From', 'time', {value: x ? x.time || '' : slot ? slot.start : '09:00', required: false}],
+      ['end', 'Until', 'time', {value: x ? x.end_time || '' : slot ? slot.end : '10:00', required: false}],
       ['all_day', 'All day', 'checkbox', {value: x ? !x.time : false, required: false}],
       selectField('property_id', 'Home', homes, {value: x ? x.property_id || '' : '', optional: true, required: false, wide: true}),
       ['location', 'Location', 'text', {wide: true, required: false, value: x ? x.location || '' : '', placeholder: 'Only when it is not at the home, for example the office'}],
@@ -138,7 +176,7 @@
       const body = {...data, company_id: state.company};
       if (edit) await api(`/api/appointments/${edit.appointment_id}`, {method: 'POST', body});
       else await api('/api/appointments', {method: 'POST', body});
-      ui.month = data.date.slice(0, 7); ui.day = data.date; if (onSaved) onSaved();
+      ui.month = data.date.slice(0, 7); ui.week = monday(data.date); ui.day = data.date; if (onSaved) onSaved();
     }, {submit: edit ? 'Save changes' : 'Add appointment', success: edit ? 'Appointment saved.' : 'Appointment added.'});
     const form = document.getElementById('record-form');
     const times = () => { const off = form.all_day.checked; form.start.disabled = off; form.end.disabled = off; };
@@ -213,6 +251,17 @@
 
   const baseRender = renderPage;
   renderPage = () => state.page === 'calendar' ? page() : baseRender();
+  function placeWeek() {
+    document.querySelectorAll('.cw-col[data-cw-h]').forEach(c => { c.style.height = c.dataset.cwH + 'px'; });
+    document.querySelectorAll('.cw-hours span').forEach(s => { s.style.height = HOUR + 'px'; });
+    document.querySelectorAll('.cal-week [data-cw]').forEach(el => {
+      const [top, h, left, w] = el.dataset.cw.split('|').map(Number);
+      el.style.top = top + 'px';
+      if (h != null && !Number.isNaN(h)) { el.style.height = h + 'px'; el.style.left = `calc(${left}% + 2px)`; el.style.width = `calc(${w}% - 4px)`; }
+    });
+  }
+  const baseDraw = render;
+  render = (...a) => { const r = baseDraw(...a); if (state.page === 'calendar') placeWeek(); return r; };
   const baseRefresh = refresh;
   refresh = async (...a) => { const r = await baseRefresh(...a); if (state.page === 'calendar') load(true); else ui.d = null; return r; };
 
@@ -221,17 +270,31 @@
     if (evBtn && ui.d) { ev.preventDefault(); openItem(shown()[Number(evBtn.dataset.calEv)]); return; }
     const dayEl = ev.target.closest('[data-cal-day]');
     if (dayEl && state.page === 'calendar') { ui.day = ui.day === dayEl.dataset.calDay && !ev.target.closest('.cal-more') ? null : dayEl.dataset.calDay; render(); return; }
+    const slot = ev.target.closest('[data-cal-slot]');
+    if (slot && ui.d) { ev.preventDefault(); const [d, h] = slot.dataset.calSlot.split('T'); appointmentForm(null, d, null, {start: h, end: pad(Math.min(23, Number(h.slice(0, 2)) + 1)) + ':00'}); return; }
     const v = ev.target.closest('[data-cal-view]');
-    if (v) { ui.view = v.dataset.calView; remember(); render(); return; }
+    if (v) {
+      ui.view = v.dataset.calView; remember();
+      // the week shown is the chosen day's, else today's when it is in this month, else the month's first week; and back
+      if (ui.view === 'week') ui.week = monday(ui.day && ui.day.slice(0, 7) === ui.month ? ui.day : todayS().slice(0, 7) === ui.month ? todayS() : ui.month + '-01');
+      render(); return;
+    }
     const t = ev.target.closest('[data-cal-type]');
     if (t) { const g = t.dataset.calType; ui.off.has(g) ? ui.off.delete(g) : ui.off.add(g); remember(); render(); return; }
     const b = ev.target.closest('[data-cal]');
     if (!b) return;
     const act = b.dataset.cal;
-    const move = n => { const d = at(ui.month + '-01'); d.setMonth(d.getMonth() + n); ui.month = iso(d).slice(0, 7); ui.day = null; ui.d = null; render(); load(); };
+    const move = n => {
+      if (ui.view === 'week') {   // a week; its data comes with the month of its Monday (that month's grid holds the whole week)
+        ui.week = addDays(ui.week, 7 * n); const m = ui.week.slice(0, 7);
+        if (m !== ui.month) { ui.month = m; ui.d = null; load(); }
+        ui.day = null; render(); return;
+      }
+      const d = at(ui.month + '-01'); d.setMonth(d.getMonth() + n); ui.month = iso(d).slice(0, 7); ui.day = null; ui.d = null; render(); load();
+    };
     if (act === 'prev') move(-1);
     else if (act === 'next') move(1);
-    else if (act === 'today') { ui.month = todayS().slice(0, 7); ui.day = todayS(); ui.d = null; render(); load(); }
+    else if (act === 'today') { ui.month = todayS().slice(0, 7); ui.week = monday(todayS()); ui.day = todayS(); ui.d = null; render(); load(); }
     else if (act === 'feed') feedDialog();
     else if (act === 'ai') { ai.open = !ai.open; render(); if (ai.open) setTimeout(() => document.getElementById('cal-ai-input')?.focus(), 50); }
     else if (act === 'ai-close') { ai.open = false; render(); }
