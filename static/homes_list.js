@@ -12,6 +12,7 @@
   if (typeof renderPage !== 'function') return;
   const STAFF = ['admin', 'manager', 'property', 'finance'];
   let openCases = [], casesKey = '';
+  const LEGAL = ['Huurcommissie', 'Legal'];
   const todayStr = () => state.data.today || today();
   const addMonths = (d, n) => { const x = new Date(d + 'T12:00:00'); x.setMonth(x.getMonth() + n); return x.toLocaleDateString('en-CA'); };
   const initials = name => String(name || '').split(/\s+/).filter(Boolean).map(w => w[0]).filter(ch => /[A-Za-z]/.test(ch)).slice(-2).join('').toUpperCase() || '?';
@@ -49,12 +50,13 @@
     const ids = new Set(rows('contracts').filter(c => c.property_id === p.id).map(c => c.id));
     const repairs = rows('repairs').filter(x => ids.has(x.contract_id) && !['done', 'closed', 'cancelled', 'declined'].includes(x.status));
     const cases = openCases.filter(k => k.property_id === p.id);
+    const legal = cases.filter(k => LEGAL.includes(k.kind));   // boss, 23-12-2026: a Huurcommissie or legal case colours the home red
     const portfolio = p.portfolio_id ? byId('portfolios', p.portfolio_id) : null;
     const owner = portfolio && portfolio.id ? (byId('owners', portfolio.owner_id).name || portfolio.name) : (company().name || '');
     const missing = {contract: status === 'nocontract', label: !label, area: !Number(p.area), postcode: !String(p.postcode || '').trim()};
     const issues = [];
     if (status === 'nocontract') issues.push(['Contract missing', 'red']);
-    if (status === 'vacant') issues.push(['Vacant', 'gray']);
+    if (status === 'vacant') issues.push(['Vacant', 'amber']);
     if (status === 'reserved') issues.push([`Reserved from ${dateLabel(next.start_date)}`, 'gray']);
     if (live && live.status === 'notice given') issues.push(['Notice given', 'amber']);
     if (labelState === 'missing') issues.push(['No energy label', 'amber']);
@@ -65,7 +67,8 @@
     if ((missing.area || missing.postcode) && !issues.length) issues.push(['Details incomplete', 'gray']);
     if (!issues.length) issues.push(['No open issues', 'green']);
     const open = repairs.length > 0 || cases.length > 0 || ['expired', 'expiring'].includes(labelState) || (live && live.status === 'notice given');
-    return {p, live, next, tenant, rent, status, label, labelState, exp, repairs, cases, owner, missing, issues, open, anyMissing: Object.values(missing).some(Boolean)};
+    const state_ = legal.length ? 'case' : ['rented', 'nocontract'].includes(status) ? 'rented' : 'vacant';
+    return {p, live, next, tenant, rent, status, state: state_, legal, label, labelState, exp, repairs, cases, owner, missing, issues, open, anyMissing: Object.values(missing).some(Boolean)};
   }
   const allFacts = () => rows('properties').map(facts);
   /** The line a home is known by: its address, or its name when that is the address plus more (a room: "Oude Delft 10 K1"). */
@@ -80,7 +83,12 @@
   }
   window.kreinHomes = {facts, allFacts, withoutContract, occupancy, openCases: () => openCases, reloadCases: loadCases, running, comingUp, title};
 
-  const STATUS = {rented: ['Rented', 'green'], nocontract: ['Rented, contract missing', 'amber'], reserved: ['Reserved', 'blue'], vacant: ['Vacant', 'gray']};
+  const STATUS = {rented: ['Rented', 'green'], nocontract: ['Rented, contract missing', 'amber'], reserved: ['Reserved', 'blue'], vacant: ['Vacant', 'amber']};
+  /* The status the boss asked for (23-12-2026), from the contracts and the open cases, so it cannot go out of date:
+     green = rented (also a tenant without a registered contract), yellow = vacant (also reserved for a later start), red = an open Huurcommissie or legal case. */
+  const STATE = {rented: ['Rented', 'green', '●'], vacant: ['Vacant', 'amber', '○'], case: ['Ongoing case', 'red', '!']};
+  const stateCell = x => { const [t, tone, mark] = STATE[x.state]; return `<span class="issue ${tone} hl-pay hl-state"${x.legal.length ? ` title="${e(x.legal.map(k => `${k.kind}: ${k.subject}`).join(' · '))}"` : ''}><span aria-hidden="true">${mark}</span><span>${e(t)}</span></span>`; };
+
   window.kreinHomes.STATUS = STATUS;
   const labelClass = l => !l ? 'n' : /^A/.test(l) ? 'g' : l === 'B' ? 'y' : /^[CD]$/.test(l) ? 'a' : 'r';
   window.kreinHomes.labelClass = labelClass;
@@ -106,7 +114,7 @@
   /** [sort value, html] of the payment column for one home. */
   function payOf(x, late) {
     if (!late) return [0, '<span class="muted">—</span>'];
-    if (!x.live) return x.status === 'nocontract' ? [1, '<span class="muted">—</span>'] : [0, `<span class="issue gray hl-pay"><span aria-hidden="true">○</span><span>${e('Vacant')}</span></span>`];
+    if (!x.live) return x.status === 'nocontract' ? [1, '<span class="muted">—</span>'] : [0, `<span class="issue amber hl-pay"><span aria-hidden="true">○</span><span>${e('Vacant')}</span></span>`];
     const due = late.get(x.live.id);
     if (!due) return [2, `<span class="issue green hl-pay"><span aria-hidden="true">✓</span><span>${e('On time')}</span></span>`];
     const n = daysSince(due);
@@ -144,7 +152,7 @@
     const owners = [...new Set(all.map(x => x.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const labels = [...new Set(all.map(x => x.label).filter(Boolean))].sort();
     const sel = (key, label, first, opts) => `<div class="hl-filter"><label for="hl-${key}">${e(label)}</label><select id="hl-${key}" data-hl-filter="${key}"><option value="">${e(first)}</option>${opts.map(([v, t]) => `<option value="${e(v)}" ${f[key] === v ? 'selected' : ''}>${e(t)}</option>`).join('')}</select></div>`;
-    const statusOpts = [['notvacant', 'Rented'], ['nocontract', 'Rented, contract missing'], ['empty', 'Vacant'], ['reserved', 'Reserved'], ...(late ? [['late', 'Payment late']] : []), ['open', 'Has open cases'], ['missing', 'Details incomplete']];
+    const statusOpts = [['notvacant', 'Rented'], ['nocontract', 'Rented, contract missing'], ['empty', 'Vacant'], ['reserved', 'Reserved'], ['case', 'Ongoing case'], ...(late ? [['late', 'Payment late']] : []), ['open', 'Has open cases'], ['missing', 'Details incomplete']];
     const filtered = f.q || f.city || f.owner || f.status || f.label;
     const filters = `<div class="hl-filters hl-bar"><label class="hl-search">${icon('search')}<input type="search" id="hl-q" placeholder="Search by address, complex or tenant…" value="${e(f.q)}" aria-label="Search homes"></label>
       ${sel('city', 'City', 'All cities', cities.map(c => [c, c]))}${sel('owner', 'Owner', 'All owners', owners.map(o => [o, o]))}
@@ -161,10 +169,10 @@
     const list = all.filter(x => (!q || `${x.p.name} ${x.p.address} ${x.p.postcode} ${x.p.city} ${names(x).join(' ')} ${x.p.bag_id || ''} ${bOf(x) ? bOf(x).name : ''}`.toLowerCase().includes(q))
       && (!f.city || String(x.p.city || '').trim() === f.city) && (!f.owner || x.owner === f.owner)
       && (!st || x.status === st || (st === 'notvacant' && ['rented', 'nocontract'].includes(x.status)) || (st === 'empty' && ['reserved', 'vacant'].includes(x.status))
-        || (st === 'late' && late && x.live && late.has(x.live.id)) || (st === 'open' && casesOf(x) > 0) || (st === 'missing' && x.anyMissing))
+        || (st === 'late' && late && x.live && late.has(x.live.id)) || (st === 'case' && x.state === 'case') || (st === 'open' && casesOf(x) > 0) || (st === 'missing' && x.anyMissing))
       && (!f.label || (f.label === 'none' ? !x.label : f.label === 'exp' ? ['expired', 'expiring'].includes(x.labelState) : x.label === f.label)));
     const key = {address: x => `${x.p.address} ${x.p.name}`.toLowerCase(), tenant: x => (names(x)[0] || '~').toLowerCase(), rent: x => x.rent ?? -1,
-      type: x => (bOf(x) ? 'Complex' : x.p.kind || ''), pay: x => payOf(x, late)[0], cases: x => casesOf(x)};
+      type: x => (bOf(x) ? 'Complex' : x.p.kind || ''), state: x => ({case: 0, vacant: 1, rented: 2})[x.state], pay: x => payOf(x, late)[0], cases: x => casesOf(x)};
     const k = key[f.sort] || key.address;
     list.sort((a, b) => { const va = k(a), vb = k(b); return (va < vb ? -1 : va > vb ? 1 : 0) * f.dir; });
     const entries = [], groups = new Map();
@@ -187,11 +195,12 @@
       if (n.length) return `<span class="hl-who">${e(n.join(' & '))}${x.status === 'nocontract' ? `<small>${e('no contract yet')}</small>` : ''}</span>`;
       return `<span class="muted hl-who">${x.status === 'reserved' ? e(T(`From ${dateLabel(x.next.start_date)}: ${tenantFor(x.next.id).name}`)) : `— <i>${e('(vacant)')}</i>`}</span>`;
     };
-    const flagChips = x => x.issues.filter(([t, tone]) => (tone === 'red' || tone === 'amber') && !/maintenance|case/i.test(t)).map(([t, tone]) => `<span class="issue ${tone} hl-flag">${e(t)}</span>`).join('');
+    const flagChips = x => x.issues.filter(([t, tone]) => (tone === 'red' || tone === 'amber') && t !== 'Vacant' && !/maintenance|case/i.test(t)).map(([t, tone]) => `<span class="issue ${tone} hl-flag">${e(t)}</span>`).join('');
     const sub = x => [x.p.postcode, x.p.city].filter(Boolean).join(' ') + (x.label ? ` · ${T('Label')} ${x.label}` : '');
     const homeRow = (x, unit) => `<tr class="hl-row-click${unit ? ' hl-unit' : ''}" data-hl-open="${x.p.id}">
         <td class="hl-addr"><span class="hl-addr-in">${unit ? '' : '<span class="hl-caret-sp" aria-hidden="true"></span>'}<span class="hl-ic">${icon(x.p.kind === 'Room' ? 'home' : 'building')}</span><span><strong>${e(title(x.p))}</strong><small>${e(sub(x))}</small>${flagChips(x) ? `<span class="hl-flags">${flagChips(x)}</span>` : ''}</span></span></td>
         <td>${tenantCell(x)}</td>
+        <td>${stateCell(x)}</td>
         <td class="hl-rent">${x.rent != null ? `<span class="amount">${money(x.rent)}</span>` : '<span class="muted">—</span>'}</td>
         <td>${typeBadge(x.p.kind || 'Apartment', KIND[x.p.kind] || 'violet')}</td>
         <td>${payOf(x, late)[1]}</td>
@@ -202,12 +211,16 @@
       const s = KB.summary(g.b), on = isOpen(g.b);
       const lateN = late ? g.units.filter(x => x.live && late.has(x.live.id)).length : 0;
       const pay = !late ? '<span class="muted">—</span>' : lateN ? `<span class="issue amber hl-pay"><span aria-hidden="true">◷</span><span>${e(T(lateN === 1 ? '1 late' : `${lateN} late`))}</span></span>`
-        : s.rented ? `<span class="issue green hl-pay"><span aria-hidden="true">✓</span><span>${e('On time')}</span></span>` : `<span class="issue gray hl-pay"><span aria-hidden="true">○</span><span>${e('Vacant')}</span></span>`;
+        : s.rented ? `<span class="issue green hl-pay"><span aria-hidden="true">✓</span><span>${e('On time')}</span></span>` : `<span class="issue amber hl-pay"><span aria-hidden="true">○</span><span>${e('Vacant')}</span></span>`;
       const kindTxt = g.b.kind === 'Shared house' ? 'Shared house' : 'Complex';
       return `<tr class="hl-bld${on ? ' is-open' : ''}" data-hl-bld="${g.b.id}">
         <td class="hl-addr"><span class="hl-addr-in"><button type="button" class="hl-caret" data-hl-bld-toggle="${g.b.id}" aria-expanded="${on ? 'true' : 'false'}" aria-label="${e(on ? 'Fold in' : 'Fold out')}">${on ? '▾' : '▸'}</button><span class="hl-ic">${icon('building')}</span><span><strong>${e(g.b.name)} <span class="hl-kind">(<span>${e(kindTxt)}</span>)</span></strong>
           <small>${KB.where(g.b) ? '<span>' + e(KB.where(g.b)) + '</span> · ' : ''}<span>${e(`${s.n} ${KB.unitWord(g.b, s.n)}`)}</span></small></span></span></td>
         <td><span class="hl-who">${e(T(`${s.rented} of ${s.n} rented`))}</span></td>
+        <td>${(() => { const c = g.units.filter(x => x.state === 'case').length, v = g.units.filter(x => x.state === 'vacant').length;
+          return c ? `<span class="issue red hl-pay hl-state"><span aria-hidden="true">!</span><span>${e('Ongoing case')}</span> <span translate="no">${c}</span></span>`
+            : v ? `<span class="issue amber hl-pay hl-state"><span aria-hidden="true">○</span><span>${e('Vacant')}</span> <span translate="no">${v}</span></span>`
+            : `<span class="issue green hl-pay hl-state"><span aria-hidden="true">●</span><span>${e('Rented')}</span></span>`; })()}</td>
         <td class="hl-rent">${s.rent ? `<span class="amount">${money(s.rent)}</span><small>${e('(total)')}</small>` : '<span class="muted">—</span>'}</td>
         <td>${typeBadge(kindTxt, 'complex')}</td><td>${pay}</td>
         <td>${casesCell(g.units.reduce((n, x) => n + casesOf(x), 0))}</td>
@@ -215,14 +228,14 @@
         + (on ? g.units.map(x => homeRow(x, true)).join('') : '');
     };
     const rows_ = shownEntries.map(en => en.b ? groupRow(en) : homeRow(en.x, false)).join('');
-    const tableHtml = `<div class="table-wrap hl-table" data-enh="1"><table><thead><tr>${th('address', 'Address / complex')}${th('tenant', 'Tenant(s)')}${th('rent', 'Rent p/m')}${th('type', 'Type')}${th('pay', 'Payment status')}${th('cases', 'Open cases')}${th('', 'Action', 'hl-act')}</tr></thead><tbody>${rows_}</tbody></table></div>`;
+    const tableHtml = `<div class="table-wrap hl-table" data-enh="1"><table><thead><tr>${th('address', 'Address / complex')}${th('tenant', 'Tenant(s)')}${th('state', 'Status')}${th('rent', 'Rent p/m')}${th('type', 'Type')}${th('pay', 'Payment status')}${th('cases', 'Open cases')}${th('', 'Action', 'hl-act')}</tr></thead><tbody>${rows_}</tbody></table></div>`;
     const bTile = (g, i) => {
       const s = KB.summary(g.b);
       return `<article class="property-card hl-bld-tile"><div class="property-art tone-${i % 3}">${houseArt(i)}${badge(g.b.kind === 'Shared house' ? 'Shared house' : 'Complex', 'blue')}</div><div class="property-content"><h3>${e(g.b.name)}</h3><p>${e(KB.where(g.b))}</p>
         <div class="property-specs"><span>${icon('building')} ${e(`${s.n} ${KB.unitWord(g.b, s.n)}`)}</span><span>${icon('users')} ${e(`${s.rented} of ${s.n} rented`)}</span></div>
         <div class="property-bottom"><div><strong>${s.rent ? money(s.rent) : '—'}</strong> ${s.rent ? '<small>/ month</small>' : ''}</div><button type="button" class="button" data-bld-open="${g.b.id}">Open</button></div></div></article>`;
     };
-    const homeTile = (x, i) => `<article class="property-card"><div class="property-art tone-${i % 3}">${houseArt(i)}${badge(STATUS[x.status][0], STATUS[x.status][1])}</div><div class="property-content"><h3>${e(title(x.p))}</h3><p>${e([x.p.postcode, x.p.city].filter(Boolean).join(' '))}</p>
+    const homeTile = (x, i) => `<article class="property-card"><div class="property-art tone-${i % 3}">${houseArt(i)}${badge(STATE[x.state][0], STATE[x.state][1])}</div><div class="property-content"><h3>${e(title(x.p))}</h3><p>${e([x.p.postcode, x.p.city].filter(Boolean).join(' '))}</p>
         <div class="property-specs"><span>${icon('users')} ${e(names(x).join(' & ') || 'No tenant')}</span><span>${icon('leaf')} Label ${e(x.label || '—')}</span></div>
         <div>${x.issues.map(([t, tone]) => `<span class="issue ${tone}">${e(t)}</span>`).join('')}</div>
         <div class="property-bottom"><div><strong>${x.rent != null ? money(x.rent) : '—'}</strong> ${x.rent != null ? '<small>/ month</small>' : ''}</div>${actionBtn('Open', 'property-detail', x.p.id)}</div></div></article>`;
