@@ -2323,6 +2323,7 @@ from .assistant import router as assistant_router
 from .lease_offers import router as lease_router
 from .invoice_tools import router as invoice_tools_router
 from .late_reminders import router as late_reminders_router
+from .contract_ai import router as contract_ai_router
 from .team import router as team_router
 from .paging import router as paging_router
 from .owners import router as owners_router
@@ -2373,6 +2374,7 @@ app.include_router(assistant_router)
 app.include_router(lease_router)
 app.include_router(invoice_tools_router)
 app.include_router(late_reminders_router)
+app.include_router(contract_ai_router)
 app.include_router(team_router)
 app.include_router(paging_router)
 app.include_router(owner_docs_router)

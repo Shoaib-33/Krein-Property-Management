@@ -352,3 +352,5 @@ code{font-size:11px;background:#f1f6f3;padding:2px 6px;border-radius:5px}
 
 /* Remind late tenants: compact list in the dialog */
 .rl-list{list-style:none;margin:10px 0 0;padding:0;border-top:1px solid var(--line)}.rl-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.rl-row small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rl-num{text-align:right;white-space:nowrap}@media(max-width:520px){.rl-row{grid-template-columns:minmax(0,1fr) auto}.rl-row>.tl-pay{grid-column:1/-1;justify-self:start}}
+/* Who is responsible? (AI reads the contract) in the repair window */
+.cai{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:12px 0;background:#f8fbf9}.cai h3{margin:0 0 4px;font-size:15px}.cai textarea{width:100%;margin:6px 0}.cai-answer{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}.cai-answer p{margin:0 0 8px}.cai-quote{margin:0 0 10px;padding:8px 12px;border-left:3px solid var(--cal,#0f8a5f);background:#fff;font-style:italic}
