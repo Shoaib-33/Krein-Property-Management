@@ -114,6 +114,33 @@ class ContractEndTests(unittest.TestCase):
         self.assertEqual(self.end(self.manager, '2025-04-30').status_code, 409)
         self.assertEqual(len(self.invoices()), 4)
 
+    def test_a_draft_after_the_end_date_does_not_block_anyone(self):
+        # boss, 23-12-2026: the drafts made ahead (next month) blocked ending a contract until they were sent and credited
+        r = self.check(self.manager, '2025-06-30')
+        self.assertEqual([i['action'] for i in r['items']], ['remove'])
+        done = self.end(self.manager, '2025-06-30')
+        self.assertEqual(done.status_code, 200, done.text)
+        self.assertEqual(sorted(self.invoices()), ['2025-04', '2025-05', '2025-06'])
+
+    def edit(self, client, end):
+        return client.post(f'/api/contracts/{self.c}/edit', json={'end_date': end, 'deposit': '0', 'basic_rent': '1000', 'service_charge': '100'})
+
+    def test_edit_end_date_removes_a_draft_after_it(self):
+        r = self.edit(self.manager, '2025-06-30')
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(sorted(self.invoices()), ['2025-04', '2025-05', '2025-06'])
+
+    def test_edit_end_date_in_the_drafted_month_makes_it_again(self):
+        self.assertEqual(self.edit(self.manager, '2025-07-10').status_code, 200)
+        july = self.invoices()['2025-07']
+        self.assertEqual((july['released_at'], json.loads(july['snapshot'])['to']), (None, '2025-07-10'))
+
+    def test_edit_end_date_before_a_sent_invoice_still_stops(self):
+        r = self.edit(self.manager, '2025-04-30')
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('End contract', r.json()['detail'])
+        self.assertEqual(len(self.invoices()), 4)   # the draft stays too: nothing changed
+
     def test_a_year_end_settlement_on_the_invoice_stays(self):
         with db.transaction() as conn:
             row = conn.execute("SELECT id,snapshot FROM invoices WHERE contract_id=? AND period='2025-06'", (self.c,)).fetchone()

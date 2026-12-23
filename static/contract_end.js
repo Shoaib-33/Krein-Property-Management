@@ -15,12 +15,12 @@ function endContract(id) {
     const r = await api(`/api/contracts/${id}/end-check?end_date=${encodeURIComponent(date)}`);
     const field = document.querySelector('#record-form #f-end_date');
     if (mine !== turn || !field || field.value !== date) return;
-    const work = r.items.some(i => i.action !== 'settle'), no = r.stop || (work && !r.can_credit ? 'These invoices must be credited first. Ask an admin to end the contract, or propose a credit note under Invoices.' : '');
+    const work = r.items.some(i => !['settle', 'remove'].includes(i.action)), no = r.stop || (work && !r.can_credit ? 'These invoices must be credited first. Ask an admin to end the contract, or propose a credit note under Invoices.' : '');
     shown = {date, total: r.total_cents, work, no};
     if (!r.items.length) return;
     const box = document.createElement('div'); box.id = 'end-invoices'; box.className = 'end-invoices';
     box.innerHTML = `<h3>Invoices after the end date</h3><ul>${r.items.map(i => `<li><div><strong>${e(i.number)}</strong>${what(i)}</div><b>${money(i.cents || i.over_cents)}</b></li>`).join('')}</ul>
-      ${no ? `<p class="late-text">${e(no)}</p>` : work ? '<p>You do not have to credit anything yourself: the button below does this and ends the contract.</p>' : ''}`;
+      ${no ? `<p class="late-text">${e(no)}</p>` : work ? '<p>You do not have to credit anything yourself: the button below does this and ends the contract.</p>' : '<p>Drafts that were never sent are removed when you end the contract.</p>'}`;
     document.querySelector('#record-form .form-error').before(box);
     if (work && !no) submit().textContent = kreinT('Credit and end contract');
   };

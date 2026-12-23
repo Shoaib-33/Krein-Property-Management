@@ -160,6 +160,8 @@ class MustFixTests(unittest.TestCase):
         finance.post('/api/invoices/run', json={'company_id': 1, 'period': nxt})
         inv = next(i for i in finance.get(f'/api/invoices?company_id=1&period={nxt}&page_size=200').json()['items'] if i['contract_id'] == c['id'])
         month_end = (date.today().replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+        with db.transaction() as conn:   # a sent invoice blocks (a draft that was never sent is simply removed)
+            conn.execute('UPDATE invoices SET released_at=? WHERE id=? AND released_at IS NULL', (db.now(), inv['id']))
         self.assertEqual(self.manager.post(f'/api/contracts/{c["id"]}/end', json={'end_date': month_end.isoformat(), 'reason': 'x'}).status_code, 409)
         with db.transaction() as conn:   # a full credit note, as finance and a manager would approve it
             conn.execute("INSERT INTO ledger(company_id,contract_id,invoice_id,kind,amount_cents,created_by,created_at,note) VALUES(1,?,?,'credit_note',?,1,?,'credit')", (c['id'], inv['id'], -inv['total_cents'], db.now()))

@@ -62,7 +62,8 @@ def after_end(conn, contract_id, end):
 
 
 def blockers(items):
-    return [i for i in items if i['action'] != 'settle']
+    """What needs an admin: credits and paid months. Never-sent drafts are simply removed, by anyone who may end the contract."""
+    return [i for i in items if i['action'] not in ('settle', 'remove')]
 
 
 def paid_message(items):

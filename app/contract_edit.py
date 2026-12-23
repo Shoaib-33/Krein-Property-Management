@@ -119,6 +119,7 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
         service = _cents(data, 'service_charge', 'service charge')
         today = local_today().isoformat()
         status = c['status']
+        drafts = []   # never-sent drafts with days after the new end date: removed (the last month is drafted again up to the end date)
         if end != c['end_date']:
             if end:
                 if end < c['start_date']:
@@ -128,14 +129,25 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
                                      (c['property_id'], contract_id, end, c['start_date'])).fetchone()
                 if clash:
                     raise HTTPException(409, f'The home is let to {clash["name"]} from {clash["start_date"]}. Choose an end date before that.')
-                later = conn.execute("SELECT i.number,i.period FROM invoices i WHERE i.contract_id=? AND i.period>? AND i.total_cents+COALESCE((SELECT SUM(l.amount_cents) "
+                # the drafts made ahead (e.g. next month's) used to block this, so staff had to send and credit them first (boss, 23-12-2026)
+                from .contract_end import after_end
+                drafts = [i for i in after_end(conn, contract_id, end) if i['action'] == 'remove']
+                later = conn.execute("SELECT i.number,i.period FROM invoices i WHERE i.contract_id=? AND i.period>? AND i.released_at IS NOT NULL AND i.total_cents+COALESCE((SELECT SUM(l.amount_cents) "
                                      "FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note'),0)>0 ORDER BY i.period LIMIT 1", (contract_id, end[:7])).fetchone()
                 if later:
-                    raise HTTPException(409, f'Invoice {later["number"]} ({later["period"]}) is for a month after this end date. Credit it first, then change the end date.')
+                    raise HTTPException(409, f'Invoice {later["number"]} ({later["period"]}) was already sent for a month after this end date. Use End contract, which credits it for you (admin), or credit it first.')
                 status = 'ended' if end <= today else 'notice given'
             else:
                 status = 'active'   # the end date was removed: the tenancy runs on
-        conn.execute('UPDATE contracts SET end_date=?,deposit_cents=?,status=? WHERE id=?', (end, deposit, status, contract_id))
+        # with drafts to redo, the status follows after the last month is drafted again (an ended contract gets no new draft), as in End contract
+        conn.execute('UPDATE contracts SET end_date=?,deposit_cents=?,status=? WHERE id=?', (end, deposit, 'notice given' if drafts else status, contract_id))
+        if drafts:
+            from .contract_end import clear_invoices
+            from .main import issue_month
+            again = clear_invoices(conn, user, c, end, drafts, 'end date changed')
+            if again:
+                issue_month(conn, c['company_id'], again, user['id'], only_contracts={contract_id}, draft=True)
+            conn.execute('UPDATE contracts SET status=? WHERE id=?', (status, contract_id))
         pay_at_end = c['pay_at_end']
         if data.get('pay_at_end') is not None:   # when the rent is paid: in advance, or at the end of the month (the contract says)
             pay_at_end = 1 if str(data.get('pay_at_end')).lower() in ('1', 'true', 'end') else 0
