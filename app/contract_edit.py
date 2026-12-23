@@ -132,10 +132,12 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
                 # the drafts made ahead (e.g. next month's) used to block this, so staff had to send and credit them first (boss, 23-12-2026)
                 from .contract_end import after_end
                 drafts = [i for i in after_end(conn, contract_id, end) if i['action'] == 'remove']
-                later = conn.execute("SELECT i.number,i.period FROM invoices i WHERE i.contract_id=? AND i.period>? AND i.released_at IS NOT NULL AND i.total_cents+COALESCE((SELECT SUM(l.amount_cents) "
-                                     "FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note'),0)>0 ORDER BY i.period LIMIT 1", (contract_id, end[:7])).fetchone()
+                gone = {i['id'] for i in drafts}   # only these are removed; any other invoice for a later month still stops it
+                later = next((r for r in conn.execute("SELECT i.id,i.number,i.period,i.released_at FROM invoices i WHERE i.contract_id=? AND i.period>? AND i.total_cents+COALESCE((SELECT SUM(l.amount_cents) "
+                                                      "FROM ledger l WHERE l.invoice_id=i.id AND l.kind='credit_note'),0)>0 ORDER BY i.period", (contract_id, end[:7])).fetchall() if r['id'] not in gone), None)
                 if later:
-                    raise HTTPException(409, f'Invoice {later["number"]} ({later["period"]}) was already sent for a month after this end date. Use End contract, which credits it for you (admin), or credit it first.')
+                    raise HTTPException(409, f'Invoice {later["number"]} ({later["period"]}) is for a month after this end date' + (' and was already sent. Use End contract, which credits it for you (admin), or credit it first.' if later['released_at'] else
+                                        ' and has extra lines. Check that draft first (Invoices), then change the end date.'))
                 status = 'ended' if end <= today else 'notice given'
             else:
                 status = 'active'   # the end date was removed: the tenancy runs on

@@ -141,6 +141,16 @@ class ContractEndTests(unittest.TestCase):
         self.assertIn('End contract', r.json()['detail'])
         self.assertEqual(len(self.invoices()), 4)   # the draft stays too: nothing changed
 
+    def test_edit_end_date_with_a_draft_that_has_extra_lines_stops(self):
+        with db.transaction() as conn:
+            row = conn.execute("SELECT id,snapshot FROM invoices WHERE contract_id=? AND period='2025-07'", (self.c,)).fetchone()
+            snap = {**json.loads(row['snapshot']), 'extra_items': [{'description': 'Settlement 2024', 'amount_cents': 5000}]}
+            conn.execute('UPDATE invoices SET snapshot=? WHERE id=?', (json.dumps(snap), row['id']))
+        r = self.edit(self.manager, '2025-06-30')
+        self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn('extra lines', r.json()['detail'])
+        self.assertIn('2025-07', self.invoices())
+
     def test_a_year_end_settlement_on_the_invoice_stays(self):
         with db.transaction() as conn:
             row = conn.execute("SELECT id,snapshot FROM invoices WHERE contract_id=? AND period='2025-06'", (self.c,)).fetchone()
