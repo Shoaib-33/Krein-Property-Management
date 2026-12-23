@@ -344,6 +344,34 @@ window.kreinCases = (() => {
     }, 70);
   };
 
+  // the contract edit form (end date, deposit, rent with the date it applies from), from the home's page and from the contract window
+  function editContract(c, history, after) {
+      const amt = v => v != null ? (v / 100).toFixed(2) : '';
+      formModal(`Edit contract: ${c.tenant_name}`, [
+        ['end_date', 'End date (empty: open-ended)', 'date', {value: c.end_date || '', required: false}],
+        ['deposit', 'Agreed deposit (€)', 'number', {value: amt(c.deposit_cents) || '0', step: '0.01'}],
+        ['basic_rent', 'Basic monthly rent (€)', 'number', {value: amt(c.basic_cents), step: '0.01'}], ['service_charge', 'Monthly service charge (€)', 'number', {value: amt(c.service_cents) || '0', step: '0.01'}],
+        ['rent_from', 'A changed rent applies from (optional)', 'date', {value: '', required: false, hint: 'Leave empty: from this month. Invoices from then on that have no payment yet get the new amount. The rent history is kept.'}],
+        selectField('pay_at_end', 'When is the rent paid? (as the contract says)', [['0', 'In advance, by the start of the month'], ['1', 'At the end of the month, for that month']], {value: c.pay_at_end ? '1' : '0', wide: true, hint: 'Invoices are then due on the first or on the last day of the month. Draft invoices not sent yet follow; sent invoices keep their date.'})],
+        async data => { const r = await api(`/api/contracts/${c.id}/edit`, {method: 'POST', body: data}); if (after) after(); refresh();
+          const T = t => window.kreinT ? kreinT(t) : t;
+          if (r.rent_from) setTimeout(() => toast([T(r.corrected ? 'Rent corrected, from {0}.' : 'New rent saved, from {0}.').replace('{0}', day(r.rent_from)),
+            (r.updated || []).length ? T('Invoices with the new amount: {0}.').replace('{0}', r.updated.join(', ')) : '',
+            (r.kept || []).length ? T('Kept their amount because a payment is booked on them: {0}.').replace('{0}', r.kept.join(', ')) : ''].filter(Boolean).join(' ')), 50); },
+        {intro: `${(history || []).filter(h => h.contract_id === c.id && h.effective_from > today()).map(h => `<p class="notice"><strong><span>Coming rent</span>: <span translate="no">${money(h.basic_cents + h.service_cents)}</span> <span>from</span> <span translate="no">${e(day(h.effective_from))}</span></strong><br><span>The amounts below are the current rent. To change the coming rent, enter its date again.</span></p>`).join('')}Signed ${e(day(c.signed_on))}, starts ${e(day(c.start_date))}. The signing and start date are locked: if one of them is wrong, delete the contract and record it again (possible until invoices were sent or payments came in).`,
+          submit: 'Save', success: 'Contract saved.'});
+  }
+  window.kreinEditContract = editContract;
+  // from the contract window (Contracts page, tenant page): the same form, with the rent that applies today
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-ct-edit]');
+    if (!b) return;
+    ev.preventDefault();
+    const c = contract(Number(b.dataset.ctEdit)), r = rentFor(c.id);
+    if (!c || !c.id) return;
+    editContract({...c, tenant_name: tenantFor(c.id).name, basic_cents: r.basic_cents, service_cents: r.service_cents}, rows('rent_versions'), () => { ui.file = null; });
+  });
+
   document.addEventListener('click', async ev => {
     if (ev.target.closest('[data-pf-back]')) {
       ev.preventDefault();
@@ -385,20 +413,7 @@ window.kreinCases = (() => {
     } else if (act === 'c-edit') {
       const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id));
       if (!c) return;
-      const amt = v => v != null ? (v / 100).toFixed(2) : '';
-      formModal(`Edit contract: ${c.tenant_name}`, [
-        ['end_date', 'End date (empty: open-ended)', 'date', {value: c.end_date || '', required: false}],
-        ['deposit', 'Agreed deposit (€)', 'number', {value: amt(c.deposit_cents) || '0', step: '0.01'}],
-        ['basic_rent', 'Basic monthly rent (€)', 'number', {value: amt(c.basic_cents), step: '0.01'}], ['service_charge', 'Monthly service charge (€)', 'number', {value: amt(c.service_cents) || '0', step: '0.01'}],
-        ['rent_from', 'A changed rent applies from (optional)', 'date', {value: '', required: false, hint: 'Leave empty: from this month. Invoices from then on that have no payment yet get the new amount. The rent history is kept.'}],
-        selectField('pay_at_end', 'When is the rent paid? (as the contract says)', [['0', 'In advance, by the start of the month'], ['1', 'At the end of the month, for that month']], {value: c.pay_at_end ? '1' : '0', wide: true, hint: 'Invoices are then due on the first or on the last day of the month. Draft invoices not sent yet follow; sent invoices keep their date.'})],
-        async data => { const r = await api(`/api/contracts/${c.id}/edit`, {method: 'POST', body: data}); ui.file = null; load(); refresh();
-          const T = t => window.kreinT ? kreinT(t) : t;
-          if (r.rent_from) setTimeout(() => toast([T(r.corrected ? 'Rent corrected, from {0}.' : 'New rent saved, from {0}.').replace('{0}', day(r.rent_from)),
-            (r.updated || []).length ? T('Invoices with the new amount: {0}.').replace('{0}', r.updated.join(', ')) : '',
-            (r.kept || []).length ? T('Kept their amount because a payment is booked on them: {0}.').replace('{0}', r.kept.join(', ')) : ''].filter(Boolean).join(' ')), 50); },
-        {intro: `${(((ui.file.rent || {}).history) || []).filter(h => h.contract_id === c.id && h.effective_from > today()).map(h => `<p class="notice"><strong><span>Coming rent</span>: <span translate="no">${money(h.basic_cents + h.service_cents)}</span> <span>from</span> <span translate="no">${e(day(h.effective_from))}</span></strong><br><span>The amounts below are the current rent. To change the coming rent, enter its date again.</span></p>`).join('')}Signed ${e(day(c.signed_on))}, starts ${e(day(c.start_date))}. The signing and start date are locked: if one of them is wrong, delete the contract and record it again (possible until invoices were sent or payments came in).`,
-          submit: 'Save', success: 'Contract saved.'});
+      editContract(c, (((ui.file.rent || {}).history) || []), () => { ui.file = null; load(); });
     } else if (act === 'c-delete') {
       const c = ui.file.contracts.find(x => x.id === Number(el.dataset.id));
       if (!c || !confirm(`Delete the contract of ${c.tenant_name} (${day(c.start_date)})? This is only for a contract entered by mistake. Its documents stay with the home.`)) return;

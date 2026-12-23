@@ -130,7 +130,7 @@
       else f.status = m === 'contract' ? 'nocontract' : m === 'open' ? 'open' : 'missing';
     }
     f.label = f.label || '';
-    const size = [10, 25, 50, 100].includes(f.size) ? f.size : 10;
+    const size = [10, 25, 50, 100, 100000].includes(f.size) ? f.size : 10;
     const all = allFacts();
     const can = ['admin', 'manager', 'property'].includes(company().role);
     const late = payState();
@@ -230,7 +230,7 @@
     const nums = pageList(f.page, pages).map(p => p === '…' ? '<span class="hl-gap" aria-hidden="true">…</span>' : `<button type="button" class="hl-pg${p === f.page ? ' on' : ''}" data-hl-page="${p}" ${p === f.page ? 'aria-current="page"' : ''} translate="no">${p}</button>`).join('');
     const pager = `<div class="hl-pager2"><span class="result-count">${e(T(`${entries.length ? first + 1 : 0}–${first + shownEntries.length} of ${entries.length} ${entries.length === list.length ? 'homes' : 'rows'}`))}${entries.length !== list.length ? ` <span class="muted">· ${e(T(`${list.length} homes`))}</span>` : ''}</span>
       <div class="hl-pages">${pages > 1 ? `<button type="button" class="hl-pg" data-hl-page="${f.page - 1}" ${f.page <= 1 ? 'disabled' : ''} aria-label="${e('Previous')}">‹</button>${nums}<button type="button" class="hl-pg" data-hl-page="${f.page + 1}" ${f.page >= pages ? 'disabled' : ''} aria-label="${e('Next')}">›</button>` : ''}
-      <label class="hl-size"><span>Show</span><select data-hl-size aria-label="${e('Rows per page')}">${[10, 25, 50, 100].map(n => `<option value="${n}" ${n === size ? 'selected' : ''}>${e(T(`${n} per page`))}</option>`).join('')}</select></label></div></div>`;
+      <label class="hl-size"><span>Show</span><select data-hl-size aria-label="${e('Rows per page')}">${[10, 25, 50, 100, 100000].map(n => `<option value="${n}" ${n === size ? 'selected' : ''}>${e(n === 100000 ? T('All') : T(`${n} per page`))}</option>`).join('')}</select></label></div></div>`;
     const body = !total ? empty('No homes yet', 'Add your first home to start your portfolio.', can ? button('Add home', 'form', 'data-kind="properties"', 'primary') : '')
       : !list.length ? `<section class="panel hl-empty">${empty('No homes found', filtered ? 'No home matches these filters. Change or clear the filters.' : 'There are no homes in this list.', filtered ? '<button type="button" class="button small" data-hl-clear>Clear filters</button>' : '')}</section>`
       : (f.view === 'tiles' ? tiles + `<section class="panel">${pager}</section>` : `<section class="panel hl-panel">${tableHtml}${pager}</section>`);
