@@ -247,8 +247,8 @@ def open_invoices(conn, company_id, tenant_ids=None, reach=None, paid_on=None):
     must not pay a month of a year later (boss, 24-12-2026: a payment of 2 January 2026 was offered for December 2026)."""
     where, args = ['i.company_id=?', 'i.released_at IS NOT NULL'], [company_id]
     if paid_on:
-        where.append(f"i.due_date<=date(?,'+{ADVANCE_DAYS} days')")
-        args.append(str(paid_on)[:10])
+        where.append('i.due_date<=?')   # worked out here: SQLite's date(?, '+45 days') does not exist in PostgreSQL (live)
+        args.append((date.fromisoformat(str(paid_on)[:10]) + timedelta(days=ADVANCE_DAYS)).isoformat())
     if tenant_ids is not None:
         ids = sorted(set(tenant_ids)) or [0]
         where.append(f'i.contract_id IN (SELECT contract_id FROM contract_people WHERE tenant_id IN ({",".join("?" for _ in ids)}))')
