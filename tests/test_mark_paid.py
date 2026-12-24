@@ -128,7 +128,7 @@ class MarkPaidTests(unittest.TestCase):
 
     def test_a_second_payment_of_the_same_amount_is_booked(self):
         self.known_account()
-        nxt = self.second_month()
+        nxt = self.second_month((self.today + timedelta(days=30)).isoformat())   # a real next month: a payment never pays a month far ahead
         self.pay()
         self.statement(self.today, ref='A')
         self.statement(self.today + timedelta(days=1), ref='B')
@@ -136,7 +136,7 @@ class MarkPaidTests(unittest.TestCase):
 
     def test_next_month_is_not_taken_for_the_marked_payment(self):
         self.known_account()
-        nxt = self.second_month()
+        nxt = self.second_month((self.today + timedelta(days=30)).isoformat())
         self.pay()
         self.statement(self.today + timedelta(days=20))
         self.assertEqual(self.balance(nxt), 0)

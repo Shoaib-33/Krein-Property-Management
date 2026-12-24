@@ -115,6 +115,26 @@ class BankingTests(unittest.TestCase):
         data = self.manager.get('/api/data?company_id=1').json()
         self.assertTrue(any(l['invoice_id'] == first['id'] and l['kind'] == 'payment' for l in data['ledger']))
 
+    def test_an_old_payment_is_never_matched_to_a_month_much_later(self):
+        """Boss, 24-12-2026: a payment of 2 January 2026 was offered for the invoice of December 2026."""
+        target = self.open[-1]
+        self.assertEqual(self.finance.post(f"/api/tenants/{target['tenant_id']}/bank-accounts", json={'iban': KNOWN_IBAN, 'holder': 'Known Payer'}).status_code, 200)
+        amount = f"{target['balance_cents'] / 100:.2f}"
+        long_before = (date.fromisoformat(target['due_date']).replace(day=1).toordinal() - 120)
+        old = self.upload(camt([(amount, 'CRDT', 'KNOWN PAYER', KNOWN_IBAN, 'huur', 'OLD1')], booked=date.fromordinal(long_before).isoformat())).json()
+        self.assertEqual(old['booked'], 0, old)
+        line = next(l for l in self.finance.get('/api/bank/lines?company_id=1&status=check').json()['items'] if l['bank_ref'].startswith('OLD1'))
+        self.assertNotEqual(line['invoice_id'], target['id'])
+        self.assertEqual(self.finance.post('/api/bank/rematch', json={'company_id': 1}).status_code, 200)   # matching again later changes nothing
+        line = next(l for l in self.finance.get('/api/bank/lines?company_id=1&status=check').json()['items'] if l['bank_ref'].startswith('OLD1'))
+        self.assertNotEqual(line['invoice_id'], target['id'])
+        self.assertEqual(self.balance(target['id']), target['balance_cents'])
+        # paid a few days ahead of the month (rent in advance) is still matched
+        ahead = date.fromordinal(date.fromisoformat(target['due_date']).toordinal() - 10).isoformat()
+        early = self.upload(camt([(amount, 'CRDT', 'KNOWN PAYER', KNOWN_IBAN, 'huur', 'NEW1')], booked=ahead)).json()
+        self.assertEqual(early['booked'], 1, early)
+        self.assertEqual(self.balance(target['id']), 0)
+
     def test_unclear_payments_wait_for_a_person_who_confirms_and_krein_learns_the_account(self):
         target = self.open[0]
         raw = camt([(f"{target['balance_cents'] / 100:.2f}", 'CRDT', 'UNKNOWN NAME', KNOWN_IBAN, 'huur', 'B1'), ('10.00', 'CRDT', 'Supplier', OTHER_IBAN, 'refund', 'B2')])

@@ -237,10 +237,18 @@ def balance(conn, invoice_id):
     return invoice_balance(conn, invoice_id)
 
 
-def open_invoices(conn, company_id, tenant_ids=None, reach=None):
+ADVANCE_DAYS = 45   # a payment can pay a month due up to this many days later (rent paid in advance), never a month much later
+
+
+def open_invoices(conn, company_id, tenant_ids=None, reach=None, paid_on=None):
     """Released invoices with something still to pay, oldest first. The balance is summed in the query (one pass over the
-    ledger), and a tenant filter only reads that person's contracts (as main tenant or co-tenant)."""
+    ledger), and a tenant filter only reads that person's contracts (as main tenant or co-tenant). With paid_on (the date
+    of a bank line), only months due before it or at most ADVANCE_DAYS after it: an old bank line, matched again later,
+    must not pay a month of a year later (boss, 24-12-2026: a payment of 2 January 2026 was offered for December 2026)."""
     where, args = ['i.company_id=?', 'i.released_at IS NOT NULL'], [company_id]
+    if paid_on:
+        where.append(f"i.due_date<=date(?,'+{ADVANCE_DAYS} days')")
+        args.append(str(paid_on)[:10])
     if tenant_ids is not None:
         ids = sorted(set(tenant_ids)) or [0]
         where.append(f'i.contract_id IN (SELECT contract_id FROM contract_people WHERE tenant_id IN ({",".join("?" for _ in ids)}))')
@@ -300,7 +308,7 @@ def match(conn, company_id, line, reach=None):
         if len(owners) == 1:
             theirs = [c[0] for c in conn.execute('SELECT contract_id FROM contract_people WHERE tenant_id=?', (owners[0],)) if reach.ok(c[0])]
             known = same_payment(conn, company_id, line, contract_ids=theirs)
-            opens = open_invoices(conn, company_id, {owners[0]}, reach)
+            opens = open_invoices(conn, company_id, {owners[0]}, reach, line['booked_on'])
             if known and in_doubt(line, known, opens):
                 return 'suggested', owners[0], [(known, amount)], 'This can be the payment that was already marked as paid by hand, or the rent of a month that is still open. Choose the invoice.'
             if known:
@@ -345,14 +353,14 @@ def match(conn, company_id, line, reach=None):
             return 'suggested', known['tenant_id'], [(known, amount)], 'The payer name and the amount fit a payment that was already marked as paid by hand. Confirm links it; nothing is booked twice.'
     candidates = []
     from .co_tenants import open_share
-    for o in open_invoices(conn, company_id, None, reach):
+    for o in open_invoices(conn, company_id, None, reach, line['booked_on']):
         for tid, name in conn.execute(f'SELECT id,name FROM tenants WHERE id IN ({",".join(str(int(x)) for x in o["people"])})'):
             if payer & words(name) and (o['balance_cents'] == amount or open_share(conn, o, tid) == amount):
                 candidates.append((o, tid))
     tenants = {tid for _, tid in candidates}
     if len(tenants) == 1:
         return 'suggested', candidates[0][1], [(candidates[0][0], amount)], 'The payer name and the amount fit this tenant.'
-    opens = open_invoices(conn, company_id, None, reach)
+    opens = open_invoices(conn, company_id, None, reach, line['booked_on'])
     # 5. the name alone (another amount): the oldest open month of that one tenant, to check
     if payer:
         named = {}
