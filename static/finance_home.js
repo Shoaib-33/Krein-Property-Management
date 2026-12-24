@@ -71,6 +71,13 @@
       ${fig('Outstanding', sum(d.notLate), d.notLate.length === 1 ? '1 invoice' : `${d.notLate.length} invoices`, 'clock', 'k-amber', 'data-fh-go="invoices"', tr.open)}
       ${fig('Overdue', sum(d.overdue), d.overdue.length === 1 ? '1 invoice' : `${d.overdue.length} invoices`, 'shield', 'k-red', 'data-fh-go="invoices" data-fh-tab="overdue"', tr.late)}</div>`;
     const late = lateFrom();
+    // invoices still in draft after their due date (boss, 24-12-2026: November of Edisonstraat 108-K2 was never sent, so it never
+    // showed as late): they are not sent to the tenant and do not count as late anywhere, so they are listed here per month
+    const drafts = rows('invoices').filter(i => !i.released_at && i.due_date && i.due_date < late);
+    const per = [...drafts.reduce((m, i) => m.set(String(i.period || i.due_date).slice(0, 7), (m.get(String(i.period || i.due_date).slice(0, 7)) || 0) + 1), new Map())].sort();
+    const draftNote = drafts.length ? `<div class="notice fh-drafts"><p><strong translate="no">${drafts.length}</strong> <span>${e(drafts.length === 1 ? 'invoice is still a draft after its due date' : 'invoices are still drafts after their due date')}</span>
+      (${per.map(([m, n]) => `<span translate="no">${e(monthName(m))}: ${n}</span>`).join(', ')}). <span>${e('They were never sent to the tenant, so they do not count as late.')}</span></p>
+      <button type="button" class="button small" data-fh-go="invoices" data-fh-tab="draft"><span>${e('Show drafts')}</span></button></div>` : '';
     const list = d.openInv.slice().sort((a, b) => String(a.i.due_date).localeCompare(String(b.i.due_date))).slice(0, 8);
     const body = list.map(({i, open}) => {
       const p = propertyFor(i.contract_id) || {}, t = tenantFor(i.contract_id) || {}, isLate = i.due_date < late;
@@ -82,7 +89,7 @@
     });
     const exp = `<a class="button" href="/api/export?company_id=${state.company}">${icon('down')}<span>Export</span></a>`;
     return heading('Finances', 'Overview of your rental income, payments and outstanding invoices.', exp + (['admin', 'finance', 'manager'].includes(company().role) ? `<button type="button" class="button" data-fh-remind="1">${icon('bell')}<span>Remind late tenants</span></button>` : '') + `<button type="button" class="button primary" data-fh-go="invoicing">${icon('file')}<span>Make invoices</span></button>`, company().name || 'FINANCE')
-      + figs
+      + figs + draftNote
       + `<section class="panel fh-panel"><header class="fh-head"><span class="kcard-icon">${icon('chart')}</span><div><h2>${e('Rent received, last 6 months')}</h2><p>${e('Received per month (in €)')}</p></div></header>${chart(d.months, d.ym)}</section>`
       + `<section class="panel fh-panel no-table-filter"><header class="fh-head"><span class="kcard-icon">${icon('file')}</span><div><h2>${e('Outstanding invoices')}</h2><p>${e('Invoices that are not (fully) paid.')}</p></div>
         ${d.openInv.length ? `<button type="button" class="ct-all" data-fh-go="invoices"><span>${e('All outstanding invoices')}</span> →</button>` : ''}</header>
