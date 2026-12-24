@@ -139,6 +139,27 @@ class TenantDeleteTests(unittest.TestCase):
         self.assertEqual(self.count('SELECT COUNT(*) FROM tenants WHERE id=?', (self.tenant['id'],)), 1)   # the tenant stays as a contact
         self.assertEqual(self.finance.get('/api/data?company_id=1').status_code, 200)
 
+    def test_a_contract_with_a_sent_invoice_only_by_the_developer(self):
+        """Boss, 24-12-2026: a contract entered by mistake had its December invoice sent already; staff cannot delete it."""
+        with db.connect() as conn:
+            c = dict(conn.execute('SELECT * FROM contracts WHERE tenant_id=? ORDER BY id LIMIT 1', (self.tenant['id'],)).fetchone())
+            home = dict(conn.execute('SELECT * FROM properties WHERE id=?', (c['property_id'],)).fetchone())
+        others = self.count('SELECT COUNT(*) FROM invoices WHERE contract_id<>?', (c['id'],))
+        admin = self.login('admin@krein.local')
+        self.assertEqual(admin.post(f'/api/contracts/{c["id"]}/delete', json={}).status_code, 409)
+        self.assertIn(admin.post(f'/api/developer/contracts/{c["id"]}/delete', json={'confirm': home['name'], 'reason': 'Entered by mistake'}).status_code, (401, 403))
+        self.assertEqual(self.dev.post(f'/api/developer/contracts/{c["id"]}/delete', json={'confirm': 'another home', 'reason': 'Entered by mistake'}).status_code, 422)
+        r = self.dev.post(f'/api/developer/contracts/{c["id"]}/delete', json={'confirm': home['name'], 'reason': 'Entered by mistake'})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.count('SELECT COUNT(*) FROM contracts WHERE id=?', (c['id'],)), 0)
+        self.assertEqual(self.count('SELECT COUNT(*) FROM invoices WHERE contract_id=?', (c['id'],)), 0)
+        self.assertEqual(self.count('SELECT COUNT(*) FROM invoices'), others)
+        self.assertEqual(self.count('SELECT COUNT(*) FROM tenants WHERE id=?', (self.tenant['id'],)), 1)   # the tenant and the home stay
+        self.assertEqual(self.count('SELECT COUNT(*) FROM properties WHERE id=?', (home['id'],)), 1)
+        with db.connect() as conn:
+            self.assertTrue(conn.execute("SELECT 1 FROM audit WHERE action='deleted_permanently' AND entity='contract' AND entity_id=?", (c['id'],)).fetchone())
+        self.assertEqual(self.finance.get('/api/data?company_id=1').status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

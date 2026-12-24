@@ -563,13 +563,15 @@ def bank_lines(company_id: int, status: str = 'check', page: int = 1, period: st
         for r in rows:
             r['bookings'] = [dict(b) for b in conn.execute('SELECT g.ledger_id,l.amount_cents,l.invoice_id,i.number FROM bank_bookings g JOIN ledger l ON l.id=g.ledger_id LEFT JOIN invoices i ON i.id=l.invoice_id WHERE g.line_id=?', (r['id'],))]
             r['evidence'] = evidence(conn, [b['invoice_id'] for b in r['bookings']] or [r['invoice_id']])
+            if (r.get('reason') or '').startswith(TAKEN_BACK):
+                r['certain'] = 0   # taken back by a person: it waits for Confirm, not for Approve
         counts = {k: conn.execute(f'SELECT COUNT(*) FROM bank_lines l WHERE l.company_id=? AND {whose} AND l.status IN ({",".join("?" for _ in v)}){extra.get(k, "")}', (company_id, *v)).fetchone()[0] for k, v in groups.items()}
         if reach.owner_id is None:   # company staff: a payment that fits no invoice can be saved as past payment of the tenant
             from .payment_history import history_hints
             history_hints(conn, company_id, rows)
         imports = [dict(r) for r in conn.execute(f'SELECT b.id,b.filename,b.format,b.lines,b.booked,b.created_at,u.name user_name FROM bank_imports b LEFT JOIN users u ON u.id=b.created_by WHERE b.company_id=? AND {imports_whose} ORDER BY b.id DESC LIMIT 20', (company_id,))]
         mode = saved_mode(conn, company_id, reach)
-        to_approve = conn.execute(f"SELECT COUNT(*) FROM bank_lines l WHERE l.company_id=? AND {whose} AND l.status='suggested' AND l.certain=1", (company_id,)).fetchone()[0]
+        to_approve = conn.execute(f"SELECT COUNT(*) FROM bank_lines l WHERE l.company_id=? AND {whose} AND l.status='suggested' AND l.certain=1 AND COALESCE(l.reason,'') NOT LIKE 'Booking taken back:%'", (company_id,)).fetchone()[0]
         since = rematch_since(conn, company_id) if reach.owner_id is None else ''
     history_ready = sum(1 for r in rows if (r.get('history_hint') or {}).get('tenant_id')) if status == 'check' else 0
     return {'items': rows, 'total': total, 'counts': counts, 'imports': imports, 'own_account': reach.owner_id is not None, 'mode': mode, 'to_approve': to_approve, 'history_ready': history_ready, 'rematch_since': since}
@@ -672,6 +674,10 @@ def confirm_line(line_id: int, data: dict, user=Depends(current_user)):
     return {'ok': True, 'booked': [{'invoice_id': a[0]['id'], 'amount_cents': a[1]} for a in allocations]}
 
 
+TAKEN_BACK = 'Booking taken back: '
+NOT_TAKEN_BACK = "COALESCE(reason,'') NOT LIKE 'Booking taken back:%'"   # a booking a person took back is never approved again by itself (24-12-2026)
+
+
 def approve_one(conn, line, reach, user):
     """Book a 'match found' line after a person checked it. The match is worked out again, so a balance that changed in
     the meantime (another payment, a credit note) is never booked blindly."""
@@ -687,7 +693,7 @@ def approve_one(conn, line, reach, user):
 def approve_line(line_id: int, user=Depends(current_user)):
     with transaction() as conn:
         line, reach, _ = line_for(conn, line_id, user)
-        if line['status'] != 'suggested' or not line['certain']:
+        if line['status'] != 'suggested' or not line['certain'] or (line['reason'] or '').startswith(TAKEN_BACK):
             raise HTTPException(409, 'This payment has no match to approve. Use Confirm and choose the invoice.')
         if not approve_one(conn, line, reach, user):
             raise HTTPException(409, 'The match no longer fits (the balance changed). Use Confirm and choose the invoice.')
@@ -702,8 +708,16 @@ def approve_all(data: dict, user=Depends(current_user)):
         reach = bank_reach(conn, user, company_id)
         conn.scope = None
         whose = 'owner_id IS NULL' if reach.owner_id is None else f'owner_id IN ({",".join(str(int(o)) for o in conn.bank_owner_ids)})'
-        for row in conn.execute(f"SELECT * FROM bank_lines WHERE company_id=? AND {whose} AND status='suggested' AND certain=1 ORDER BY booked_on,id", (company_id,)).fetchall():
-            if approve_one(conn, dict(row), reach, user):
+        for row in conn.execute(f"SELECT * FROM bank_lines WHERE company_id=? AND {whose} AND status='suggested' AND certain=1 AND {NOT_TAKEN_BACK} ORDER BY booked_on,id", (company_id,)).fetchall():
+            conn.execute('SAVEPOINT approve_line')   # one payment that cannot be booked never stops the others
+            try:
+                ok = approve_one(conn, dict(row), reach, user)
+                conn.execute('RELEASE SAVEPOINT approve_line')
+            except Exception:
+                conn.execute('ROLLBACK TO SAVEPOINT approve_line')
+                conn.execute('RELEASE SAVEPOINT approve_line')
+                ok = False
+            if ok:
                 done += 1
             else:
                 skipped += 1
@@ -805,7 +819,7 @@ def undo_line(line_id: int, data: dict, user=Depends(current_user)):
                 conn.execute("UPDATE payment_proofs SET status='pending',reviewed_by=NULL,review_note=NULL,reviewed_at=NULL WHERE id=?", (b['proof_id'],))
         conn.execute("UPDATE payment_notices SET status='waiting',bank_line_id=NULL,confirmed_at=NULL WHERE bank_line_id=?", (line_id,))
         conn.execute('DELETE FROM bank_bookings WHERE line_id=?', (line_id,))
-        conn.execute("UPDATE bank_lines SET status='suggested',reason=?,decided_by=?,decided_at=? WHERE id=?", ('Booking taken back: ' + note, user['id'], now(), line_id))
+        conn.execute("UPDATE bank_lines SET status='suggested',certain=0,reason=?,decided_by=?,decided_at=? WHERE id=?", (TAKEN_BACK + note, user['id'], now(), line_id))
         audit(conn, user['id'], line['company_id'], 'undone', 'bank_line', line_id, {'note': note})
     return {'ok': True}
 

@@ -335,6 +335,31 @@ def delete_tenant_permanently(tenant_id: int, data: dict, user=Depends(current_u
     return {'deleted': True, 'removed': removed}
 
 
+@router.post('/api/developer/contracts/{contract_id}/delete')
+def delete_contract_permanently(contract_id: int, data: dict, user=Depends(current_user)):
+    """A contract entered by mistake that already has history (an invoice sent), on the landlord's request: it goes with its
+    invoices, payments and rent history. The tenant and the home stay; documents stay with the home (boss, 24-12-2026).
+    To confirm, type the home's name."""
+    require_developer(user)
+    with transaction() as conn:
+        c = conn.execute('SELECT * FROM contracts WHERE id=?', (contract_id,)).fetchone()
+        if not c:
+            raise HTTPException(404, 'Contract not found.')
+        home = conn.execute('SELECT name,address FROM properties WHERE id=?', (c['property_id'],)).fetchone()
+        reason = _confirmed(data, home['name'] or home['address'])
+        conn.execute('UPDATE documents SET property_id=COALESCE(property_id,?) WHERE contract_id=? OR id IN (SELECT document_id FROM shared_documents WHERE contract_id=?)',
+                     (c['property_id'], contract_id, contract_id))
+        conn.execute('UPDATE documents SET contract_id=NULL WHERE contract_id=?', (contract_id,))
+        conn.execute('UPDATE lease_offers SET contract_id=NULL WHERE contract_id=?', (contract_id,))
+        conn.execute('UPDATE property_cases SET contract_id=NULL WHERE contract_id=?', (contract_id,))
+        tenant = conn.execute('SELECT name FROM tenants WHERE id=?', (c['tenant_id'],)).fetchone()
+        removed, files = delete_records(conn, 'contracts', contract_id)
+        audit(conn, user['id'], c['company_id'], 'deleted_permanently', 'contract', contract_id,
+              {'home': home['name'] or home['address'], 'tenant': tenant['name'] if tenant else '', 'start_date': c['start_date'], 'reason': reason, 'removed': removed})
+    remove_files(files)
+    return {'deleted': True, 'removed': removed}
+
+
 @router.post('/api/developer/properties/{property_id}/delete')
 def delete_property_permanently(property_id: int, data: dict, user=Depends(current_user)):
     require_developer(user)

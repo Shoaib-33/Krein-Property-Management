@@ -135,6 +135,30 @@ class BankingTests(unittest.TestCase):
         self.assertEqual(early['booked'], 1, early)
         self.assertEqual(self.balance(target['id']), 0)
 
+    def test_a_booking_taken_back_waits_for_a_person_and_never_stops_approve_all(self):
+        """24-12-2026: after an undo the line kept its 'match found' mark; approving it failed and so did Approve all."""
+        by_tenant = {}
+        for o in self.open:
+            by_tenant.setdefault(o['tenant_id'], o)
+        first, second = list(by_tenant.values())[:2]
+        self.finance.post(f"/api/tenants/{first['tenant_id']}/bank-accounts", json={'iban': KNOWN_IBAN, 'holder': 'K'})
+        self.assertEqual(self.finance.post(f"/api/tenants/{second['tenant_id']}/bank-accounts", json={'iban': 'NL69INGB0123456789', 'holder': 'O'}).status_code, 200)
+        upload = lambda raw: self.finance.post('/api/bank/import', data={'company_id': '1', 'mode': 'review'}, files={'file': ('s.xml', raw, 'text/xml')})
+        upload(camt([(f"{first['balance_cents'] / 100:.2f}", 'CRDT', 'K', KNOWN_IBAN, 'huur', 'T1')]))
+        line = next(l for l in self.finance.get('/api/bank/lines?company_id=1&status=check').json()['items'] if l['bank_ref'].startswith('T1'))
+        self.assertEqual(self.finance.post(f"/api/bank/lines/{line['id']}/approve").status_code, 200)
+        self.assertEqual(self.manager.post(f"/api/bank/lines/{line['id']}/undo", json={'note': 'old payment'}).status_code, 200)
+        listing = self.finance.get('/api/bank/lines?company_id=1&status=check').json()
+        back = next(l for l in listing['items'] if l['id'] == line['id'])
+        self.assertEqual((back['status'], back['certain'], listing['to_approve']), ('suggested', 0, 0))
+        self.assertEqual(self.finance.post(f"/api/bank/lines/{line['id']}/approve").status_code, 409)
+        # another certain match is still approved, and the taken-back line stays for a person
+        upload(camt([(f"{second['balance_cents'] / 100:.2f}", 'CRDT', 'O', 'NL69INGB0123456789', 'huur', 'T2')]))
+        done = self.finance.post('/api/bank/approve-all', json={'company_id': 1})
+        self.assertEqual((done.status_code, done.json()['approved']), (200, 1), done.text)
+        self.assertEqual(self.balance(second['id']), 0)
+        self.assertEqual(self.balance(first['id']), first['balance_cents'])
+
     def test_unclear_payments_wait_for_a_person_who_confirms_and_krein_learns_the_account(self):
         target = self.open[0]
         raw = camt([(f"{target['balance_cents'] / 100:.2f}", 'CRDT', 'UNKNOWN NAME', KNOWN_IBAN, 'huur', 'B1'), ('10.00', 'CRDT', 'Supplier', OTHER_IBAN, 'refund', 'B2')])
