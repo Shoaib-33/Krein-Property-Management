@@ -52,13 +52,53 @@
         edit ? `<div class="actions tf-empty-acts">${mb(b.kind === 'Shared house' ? 'New room' : 'New apartment', 'data-bld="unit"', true)}${mb('Add existing homes', 'data-bld="link"')}</div>` : '');
     const homes = `<section class="panel"><div class="panel-header"><div><h2>${e(b.kind === 'Shared house' ? 'Rooms in this house' : 'Apartments in this complex')}</h2><p>Each has its own tenant, contract and rent. Open one to see everything about it.</p></div></div>${list}</section>`;
     const del = edit ? `<div class="panel-body tf-more">${mb(b.kind === 'Shared house' ? 'Delete this house' : 'Delete this complex', 'data-bld="delete"', false, 'danger')}</div>` : '';
-    return head + cards + note + homes + del;
+    return head + cards + note + homes + documents(b) + del;
+  }
+
+  // the important papers of the building: filed on the building itself, on one of its homes, or on its VvE (app/buildings.py)
+  const docCache = {};
+  async function loadDocs(id) {
+    docCache[id] = {loading: true};
+    try { docCache[id] = await api(`/api/buildings/${id}/documents`); }
+    catch (err) { docCache[id] = {error: err.message}; }
+    if (state.page === 'properties' && state.buildingView === id && !state.propertyView) render();
+  }
+  function documents(b) {
+    if (!['admin', 'manager', 'property', 'finance'].includes(company().role)) return '';
+    const d = docCache[b.id], DK = window.kreinDocs, house = b.kind === 'Shared house';
+    if (!d) setTimeout(() => loadDocs(b.id));
+    const up = canEdit() ? mb('Upload document', 'data-bld="doc-upload"', true) : '';
+    const filedOn = x => x.building_id ? badge(house ? 'This house' : 'This complex', 'blue')
+      : x.vve_id ? badge('VvE', 'amber')
+      : `<button type="button" class="link-button" data-bld-home="${x.property_id}">${e((byId('properties', x.property_id) || {}).name || (byId('properties', x.property_id) || {}).address || '')}</button>`;
+    const list = !d || d.loading ? `<div class="panel-body muted">${e('Loading…')}</div>`
+      : d.error ? `<div class="panel-body"><p class="form-error">${e(d.error)}</p></div>`
+      : DK ? DK.list(`bld-${b.id}`, d.documents, ['Document', 'Category', 'Filed on', 'Added', ''], x => [DK.nameCell(x), DK.catCell(x), filedOn(x),
+          `${e(dateLabel(String(x.created_at).slice(0, 10)))}${x.added_by ? `<small>${e(x.added_by)}</small>` : ''}`, `<div class="actions">${DK.fileBtns(x)}${DK.removeBtn(x)}</div>`],
+          house ? 'Upload the insurance, deed of division, permits or house rules of this house.' : 'Upload the insurance, deed of division, permits or VvE papers of this complex.')
+      : '';
+    return `<section class="panel docs-panel"><div class="panel-header"><div><h2>Documents</h2><p>${e(house
+      ? 'Papers of the house itself, and the papers filed on its rooms and its VvE. The papers of a tenancy stay with the room and the tenant.'
+      : 'Papers of the complex itself, and the papers filed on its apartments and its VvE. The papers of a tenancy stay with the apartment and the tenant.')}</p></div><div class="actions">${up}</div></div>${list}</section>`;
+  }
+  function uploadDoc(b) {
+    const kinds = (docCache[b.id] || {}).doc_kinds || ['General'];
+    const reload = () => loadDocs(b.id);
+    formModal(b.kind === 'Shared house' ? 'Upload a document for this house' : 'Upload a document for this complex',
+      [['file', 'Files (PDF, JPEG, PNG or WebP, up to 20 at once, max 25 MB each)', 'file', {wide: true, multiple: true, maxMb: 25, maxFiles: 20}], selectField('kind', 'Type', kinds, {value: 'General'})],
+      async (data, fd) => {
+        if (window.kreinDocs) await window.kreinDocs.sendEach(document.getElementById('record-form'), fd, `/api/buildings/${b.id}/documents`, reload);
+        else await api(`/api/buildings/${b.id}/documents`, {method: 'POST', body: fd});
+        reload();
+      },
+      {intro: 'Choose one or more files: the type is suggested from each file name. The document stays with the building, whatever happens to its homes. ID copies and payslips belong to the tenant: upload them on the room or apartment.', submit: 'Upload', success: 'Document uploaded.'});
+    if (window.kreinDocs) window.kreinDocs.enhanceForm(kinds, 'General');
   }
 
   const baseRender = renderPage;
   renderPage = () => (state.page === 'properties' && state.buildingView && !state.propertyView ? page() : baseRender());
   const baseRefresh = refresh;
-  refresh = async (...a) => { const r = await baseRefresh(...a); if (state.buildingView && !byId('buildings', state.buildingView).id) state.buildingView = null; return r; };
+  refresh = async (...a) => { const r = await baseRefresh(...a); if (state.buildingView && !byId('buildings', state.buildingView).id) state.buildingView = null; else if (state.buildingView && docCache[state.buildingView] && !docCache[state.buildingView].loading) loadDocs(state.buildingView); return r; };
   // another page in the menu closes the open building
   document.addEventListener('click', ev => { if (ev.target.closest('.nav-item[data-page]')) state.buildingView = null; }, true);
 
@@ -150,6 +190,7 @@
       formModal('Edit complex or shared house', fields(b), async data => { await api(`/api/buildings/${b.id}`, {method: 'POST', body: data}); }, {submit: 'Save', success: 'Saved.'});
     } else if (act === 'link') linkHomes(b);
     else if (act === 'unit') newUnit(b);
+    else if (act === 'doc-upload') uploadDoc(b);
     else if (act === 'out') {
       const p = byId('properties', Number(el.dataset.pid));
       if (!confirm(kreinT('Take {0} out of this complex or house? The home itself stays, with its tenant and contract.').replace('{0}', p.address || p.name))) return;

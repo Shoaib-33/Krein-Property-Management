@@ -666,6 +666,11 @@ CREATE INDEX properties_building ON properties(building_id)
 # emergency number of a company (app/policies.py), and the map (app/geo.py): the position of each home and the work area of
 # each contractor (a place and a radius in km)
 # V68: more files per work order (photos, reports, quotes, invoices): documents.job_id links each file to its work order
+# V84: documents of a complex or shared house itself (app/buildings.py): documents.building_id
+V84 = '''
+ALTER TABLE documents ADD COLUMN building_id INTEGER REFERENCES buildings(id)
+'''
+
 # V83: VvE's (owners' associations) of the buildings (app/vve.py), and documents.vve_id for their papers
 V83 = '''
 CREATE TABLE vves (
@@ -1387,6 +1392,9 @@ CREATE TABLE vves (
 CREATE INDEX vves_company ON vves(company_id);
 ALTER TABLE documents ADD COLUMN vve_id BIGINT REFERENCES vves(id);
 ''',
+    84: '''
+ALTER TABLE documents ADD COLUMN building_id BIGINT REFERENCES buildings(id);
+''',
     82: '''
 CREATE TABLE team_tasks (
  id BIGSERIAL PRIMARY KEY,
@@ -2003,6 +2011,11 @@ def migrate(conn):
                 if statement.strip():
                     conn.execute(statement)
             conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (83, now()))
+        if not conn.execute('SELECT 1 FROM schema_migrations WHERE version=84').fetchone():
+            for statement in V84.strip().split(';'):
+                if statement.strip():
+                    conn.execute(statement)
+            conn.execute('INSERT INTO schema_migrations VALUES(?,?)', (84, now()))
         conn.commit()
     except Exception:
         conn.rollback()

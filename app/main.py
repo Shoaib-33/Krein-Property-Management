@@ -639,7 +639,7 @@ def all_data(company_id: int, user=Depends(current_user)):
         if role != 'inspector':   # the office's own document folders (app/doc_folders.py)
             result['document_folders'] = [dict(r) for r in conn.execute('SELECT id,property_id,name,created_at FROM document_folders WHERE company_id=? ORDER BY lower(name)', (company_id,))]
         if role != 'inspector':
-            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.case_id,d.folder_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND d.kind<>"Inspection photo" AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
+            result['documents'] = [dict(r) for r in conn.execute('SELECT d.id,d.company_id,d.contract_id,d.property_id,d.building_id,d.case_id,d.folder_id,d.name,d.kind,d.mime,d.size,d.sha256,d.created_at,(SELECT COUNT(*) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_count,(SELECT group_concat(s.contract_id) FROM shared_documents s WHERE s.document_id=d.id AND s.revoked=0) shared_contracts FROM documents d WHERE d.company_id=? AND (? IN ("admin","manager","finance") OR d.kind NOT IN ("payment proof","supplier invoice","deposit evidence")) AND d.kind<>"Inspection photo" AND ' + history.documents_filter() + ' ORDER BY d.id DESC', (company_id, role, since))]
         if role in ('admin','manager','finance'):
             result['arrears_cases']=[{**dict(r),'balance_cents':invoice_balance(conn,r['invoice_id'])} for r in conn.execute('SELECT a.*,i.number invoice_number,i.due_date,t.name tenant_name,p.name property_name FROM arrears_cases a JOIN invoices i ON i.id=a.invoice_id JOIN contracts c ON c.id=a.contract_id JOIN tenants t ON t.id=c.tenant_id JOIN properties p ON p.id=c.property_id WHERE a.company_id=? ORDER BY a.updated_at DESC',(company_id,))]
             result['arrears_events']=[dict(r) for r in conn.execute('SELECT e.*,u.name actor_name FROM arrears_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.company_id=? ORDER BY e.id DESC',(company_id,))]
@@ -892,7 +892,7 @@ def create_record(kind: str, data: dict, user=Depends(current_user)):
             if effective <= local_today().isoformat() or (contract['end_date'] and effective > contract['end_date']):
                 raise HTTPException(422, 'Choose a future date within the tenancy.')
             if conn.execute('SELECT id FROM invoices WHERE contract_id=? AND period>=?', (contract['id'], effective[:7])).fetchone():
-                raise HTTPException(409, 'Invoices already exist for the proposed effective period.')
+                raise HTTPException(409, 'Invoices already exist from this month on. To correct the rent, use Edit contract or rent on the contract.')
             values.update({'contract_id': contract['id'], 'effective_from': effective, 'basic_cents': money(data, 'basic_rent'), 'service_cents': money(data, 'service_charge', True), 'reason': text_field(data, 'reason'), 'source': text_field(data, 'source'), 'created_by': user['id']})
         elif kind == 'rules':
             values.update({'name': text_field(data, 'name', maximum=120), 'value': text_field(data, 'value', maximum=500), 'effective_from': date_field(data, 'effective_from'), 'source': text_field(data, 'source'), 'created_by': user['id']})
@@ -1824,7 +1824,7 @@ def propose_rent_indexation(data:dict,user=Depends(current_user)):
         if not current:
             raise HTTPException(409,'No rent version is in effect for this tenancy on the selected date.')
         if conn.execute('SELECT id FROM invoices WHERE contract_id=? AND period>=?',(contract_id,effective[:7])).fetchone():
-            raise HTTPException(409,'Invoices already exist for the proposed effective period.')
+            raise HTTPException(409,'Invoices already exist from this month on. To correct the rent, use Edit contract or rent on the contract.')
         new_basic=int((Decimal(current['basic_cents'])*(Decimal(100)+percentage)/Decimal(100)).quantize(Decimal('1'),rounding=ROUND_HALF_UP))
         if new_basic<=0:
             raise HTTPException(422,'The calculated basic rent must remain above zero.')
@@ -1871,7 +1871,7 @@ def review_rent(proposal_id: int, data: dict, user=Depends(current_user)):
             if p['effective_from'] <= local_today().isoformat():
                 raise HTTPException(409, 'The proposed effective date has passed. Create a new proposal.')
             if conn.execute('SELECT id FROM invoices WHERE contract_id=? AND period>=?', (p['contract_id'], p['effective_from'][:7])).fetchone():
-                raise HTTPException(409, 'Invoices have already been issued for this effective period.')
+                raise HTTPException(409, 'Invoices already exist from this month on. To correct the rent, use Edit contract or rent on the contract.')
             insert(conn, 'rent_versions', {'company_id': p['company_id'], 'contract_id': p['contract_id'], 'effective_from': p['effective_from'], 'basic_cents': p['basic_cents'], 'service_cents': p['service_cents'], 'created_at': now(), 'created_by': user['id']})
         conn.execute('UPDATE rent_proposals SET status=?,approved_by=? WHERE id=?', (decision, user['id'], proposal_id))
         audit(conn, user['id'], p['company_id'], decision, 'rent_proposal', proposal_id, {'note': note, 'admin_self_review': admin_self_review})

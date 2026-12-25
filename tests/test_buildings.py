@@ -92,5 +92,50 @@ class BuildingTests(unittest.TestCase):
         self.assertIsNone(self.building_of(mine))
 
 
+    def test_documents_of_a_house(self):
+        from app.security import password_hash
+        PDF = b'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+        k1, k2 = self.home('Baanstraat 15 K1'), self.home('Baanstraat 15 K2')
+        bid = self.admin.post('/api/buildings', json={'company_id': self.company, 'kind': 'Shared house', 'name': 'Baanstraat 15', 'property_ids': [k1, k2]}).json()['id']
+        send = lambda c, kind, name: c.post(f'/api/buildings/{bid}/documents', data={'kind': kind}, files={'file': (name, PDF, 'application/pdf')})
+        r = send(self.admin, 'Insurance policy', 'opstalverzekering.pdf')
+        self.assertEqual(r.status_code, 200, r.text)
+        own = r.json()['id']
+        bill = send(self.admin, 'supplier invoice', 'factuur.pdf').json()['id']
+        self.assertEqual(send(self.admin, 'Tenant ID & income', 'paspoort.pdf').status_code, 422)   # ID papers stay with the tenant
+        room = self.admin.post(f'/api/properties/{k1}/documents', data={'kind': 'Energy label'}, files={'file': ('label.pdf', PDF, 'application/pdf')}).json()['id']
+        idp = self.admin.post(f'/api/properties/{k1}/documents', data={'kind': 'Tenant ID & income'}, files={'file': ('id.pdf', PDF, 'application/pdf')}).json()['id']
+        other = self.admin.post(f'/api/properties/{self.home("Elders 1")}/documents', data={'kind': 'General'}, files={'file': ('x.pdf', PDF, 'application/pdf')}).json()['id']
+        listed = self.admin.get(f'/api/buildings/{bid}/documents').json()
+        ids = {d['id'] for d in listed['documents']}
+        self.assertTrue({own, bill, room} <= ids)
+        self.assertFalse({idp, other} & ids)   # never ID papers on the shared page; homes of other buildings not
+        self.assertNotIn('Tenant ID & income', listed['doc_kinds'])
+        self.assertIn(own, {d['id'] for d in self.admin.get(f'/api/data?company_id={self.company}').json()['documents'] if d.get('building_id') == bid})
+        with db.transaction() as conn:
+            for email, role in (('prop@example.com', 'property'), ('insp@example.com', 'inspector'), ('land@example.com', 'landlord')):
+                uid = conn.execute('INSERT INTO users(name,email,password_hash) VALUES(?,?,?)', (role, email, password_hash(PASSWORD))).lastrowid
+                conn.execute('INSERT INTO memberships(user_id,company_id,role) VALUES(?,?,?)', (uid, self.company, role))
+                if role == 'inspector':
+                    conn.execute('INSERT INTO inspector_assignments(user_id,company_id,property_id,assigned_by,assigned_at) VALUES(?,?,?,?,?)', (uid, self.company, k1, 1, db.now()))
+        prop, insp, land = self.login('prop@example.com'), self.login('insp@example.com'), self.login('land@example.com')
+        seen = {d['id'] for d in prop.get(f'/api/buildings/{bid}/documents').json()['documents']}
+        self.assertIn(own, seen)
+        self.assertNotIn(bill, seen)   # invoices: finance and managers only
+        self.assertEqual(prop.get(f'/api/documents/{bill}/file').status_code, 403)
+        self.assertEqual(send(prop, 'supplier invoice', 'f.pdf').status_code, 403)
+        self.assertEqual(send(prop, 'Permit', 'vergunning.pdf').status_code, 200)
+        for c in (insp, land):
+            self.assertIn(c.get(f'/api/buildings/{bid}/documents').status_code, (403, 404))
+            self.assertIn(c.get(f'/api/documents/{own}/file').status_code, (403, 404))
+            self.assertIn(send(c, 'General', 'a.pdf').status_code, (403, 404))
+        # deleting the house keeps its documents, as documents of the company
+        self.assertEqual(self.admin.post(f'/api/buildings/{bid}/delete', json={}).status_code, 200)
+        with db.connect() as conn:
+            row = conn.execute('SELECT building_id, file_key FROM documents WHERE id=?', (own,)).fetchone()
+        self.assertIsNone(row['building_id'])
+        self.assertTrue(row['file_key'])
+        self.assertEqual(self.admin.get(f'/api/documents/{own}/file').status_code, 200)
+
 if __name__ == '__main__':
     unittest.main()

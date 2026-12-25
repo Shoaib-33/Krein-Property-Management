@@ -5,10 +5,15 @@ holds rooms (K1, K2, ...) at one address. Every home in it stays a home of its o
 and documents. The building only groups them, so the homes list and the building page show them together.
 
 properties.building_id links a home to its building; empty means a home on its own. Deleting a building keeps its homes.
-"""
-from fastapi import APIRouter, Depends, HTTPException
 
-from .db import audit, now, transaction
+Documents of the building itself (insurance, deed of division, permits, the house rules...) have documents.building_id. The
+building page lists them together with the papers filed on its homes and the papers of its VvE; the papers of a tenancy
+(contracts, ID copies, payments) stay on the home and the tenant. Deleting a building keeps its documents, as documents of
+the company.
+"""
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+
+from .db import audit, connect, now, transaction
 from .security import authorize, current_user, record
 
 router = APIRouter()
@@ -95,6 +100,7 @@ def delete_building(building_id: int, user=Depends(current_user)):
         b = record(conn, 'buildings', building_id, user, EDIT)
         conn.execute('UPDATE properties SET building_id=NULL WHERE building_id=?', (building_id,))
         conn.execute('UPDATE vves SET building_id=NULL WHERE building_id=?', (building_id,))   # the VvE stays, without its building
+        conn.execute('UPDATE documents SET building_id=NULL WHERE building_id=?', (building_id,))   # its documents stay, as documents of the company
         conn.execute('DELETE FROM buildings WHERE id=?', (building_id,))
         audit(conn, user['id'], b['company_id'], 'deleted', 'building', building_id, {'name': b['name']})
     return {'ok': True}
@@ -118,3 +124,47 @@ def set_building(property_id: int, data: dict, user=Depends(current_user)):
         conn.execute('UPDATE properties SET building_id=? WHERE id=?', (target, property_id))
         audit(conn, user['id'], home['company_id'], 'building_changed', 'property', property_id, {'old': home.get('building_id'), 'new': target})
     return {'ok': True}
+
+
+VIEW = ('property', 'finance', 'manager')   # and admin
+MONEY = ('payment proof', 'supplier invoice', 'deposit evidence')
+
+
+@router.get('/api/buildings/{building_id}/documents')
+def building_documents(building_id: int, user=Depends(current_user)):
+    """The important papers of a complex or house: filed on the building itself, on one of its homes, or on its VvE.
+    Not the papers of a tenancy, and never ID or income papers."""
+    from .property_file import DOC_KINDS, NOT_PHOTO
+    with connect() as conn:
+        b = record(conn, 'buildings', building_id, user, VIEW)
+        role = authorize(conn, user, b['company_id'], VIEW)
+        money = '' if role in ('admin', 'manager', 'finance') else f"AND d.kind NOT IN ({','.join(repr(k) for k in MONEY)}) "
+        docs = [dict(r) for r in conn.execute(f'''SELECT d.id,d.name,d.kind,d.mime,d.size,d.building_id,d.property_id,d.vve_id,d.created_at,u.name added_by
+                FROM documents d LEFT JOIN users u ON u.id=d.created_by
+                WHERE d.company_id=? AND d.file_key<>'' AND {NOT_PHOTO} AND lower(d.kind)<>'tenant id & income' AND d.kind<>'Inspection photo' {money}
+                AND (d.building_id=? OR (d.contract_id IS NULL AND d.property_id IN (SELECT id FROM properties WHERE building_id=?))
+                     OR d.vve_id IN (SELECT id FROM vves WHERE building_id=?))
+                ORDER BY d.created_at DESC, d.id DESC LIMIT 500''', (b['company_id'], building_id, building_id, building_id))]
+    kinds = [k for k in DOC_KINDS if k != 'Tenant ID & income' and (k not in MONEY or role in ('admin', 'manager'))]
+    return {'documents': docs, 'doc_kinds': kinds}
+
+
+@router.post('/api/buildings/{building_id}/documents')
+async def upload_building_document(building_id: int, kind: str = Form('General'), file: UploadFile = File(...), user=Depends(current_user)):
+    """A document of the complex or house itself; it stays with the building whatever happens to its homes."""
+    from .main import MAX_DOC_MB, read_upload, save_document
+    from .portal_access import is_id_paper
+    from .property_file import DOC_KINDS
+    with connect() as conn:
+        b = record(conn, 'buildings', building_id, user, EDIT)
+    if is_id_paper(kind):
+        raise HTTPException(422, 'ID and income papers belong to the tenant. Upload them on the room or apartment.')
+    upload = await read_upload(file, MAX_DOC_MB)
+    with transaction() as conn:
+        role = authorize(conn, user, b['company_id'], EDIT)
+        if kind in MONEY and role not in ('admin', 'manager'):
+            raise HTTPException(403, 'Only the finance team and managers file invoices.')
+        doc_id = save_document(conn, b['company_id'], None, user['id'], kind if kind in DOC_KINDS else 'General', upload)
+        conn.execute('UPDATE documents SET building_id=? WHERE id=?', (building_id, doc_id))
+        audit(conn, user['id'], b['company_id'], 'uploaded', 'document', doc_id, {'name': upload[3], 'building_id': building_id})
+    return {'id': doc_id}
