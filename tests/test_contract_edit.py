@@ -173,5 +173,44 @@ class ContractEditTests(unittest.TestCase):
         with db.connect() as conn:
             self.assertEqual(conn.execute("SELECT due_date FROM invoices WHERE contract_id=? AND period='2027-03'", (cid,)).fetchone()[0], '2027-03-01')
 
+    def test_service_costs_fixed_in_the_rent_are_not_settled(self):
+        """The contract says whether the service costs are an advance settled every year (default) or fixed in the rent (all-in)."""
+        pid, cid, _ = self.new_contract()
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT service_settled FROM contracts WHERE id=?', (cid,)).fetchone()[0], 1)   # the default
+        edit = lambda settled: self.manager.post(f'/api/contracts/{cid}/edit', json={'end_date': '', 'deposit': '0', 'basic_rent': '1150', 'service_charge': '200', 'service_settled': settled})
+        self.assertEqual(edit('0').status_code, 200)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT service_settled FROM contracts WHERE id=?', (cid,)).fetchone()[0], 0)
+        cost = self.manager.post('/api/records/cost_lines', json={'company_id': 1, 'property_id': pid, 'entry_method': 'manual', 'year': 2025, 'category': 'Cleaning', 'supplier': 'Schoon BV', 'amount': '240.00'})
+        self.assertEqual(cost.status_code, 200, cost.text)
+        r = self.manager.post('/api/settlements', json={'property_id': pid, 'year': 2025})
+        self.assertEqual(r.status_code, 422, r.text)   # the only tenancy has fixed service costs: nothing to settle
+        self.assertIn('fixed service costs', r.json()['detail'])
+        self.manager.post(f'/api/properties/{pid}/utilities', json={'kind': 'gas', 'tenant_arranges': False, 'advance': '50'})
+        u = self.manager.post(f'/api/properties/{pid}/utility-statements', json={'year': 2025, 'contract_id': cid, 'lines': [{'kind': 'gas', 'actual': '700', 'advances': '600'}]})
+        self.assertEqual(u.status_code, 422, u.text)
+        self.assertIn('fixed service costs', u.json()['detail'])
+        # back to an advance: the settlement is made, with this tenancy in it
+        self.assertEqual(edit('1').status_code, 200)
+        r = self.manager.post('/api/settlements', json={'property_id': pid, 'year': 2025})
+        self.assertEqual(r.status_code, 200, r.text)
+        with db.connect() as conn:
+            import json
+            snap = json.loads(conn.execute('SELECT snapshot FROM settlements WHERE id=?', (r.json()['id'],)).fetchone()[0])
+        self.assertEqual([l['contract_id'] for l in snap['lines']], [cid])
+        self.assertEqual(snap['fixed_service'], [])
+
+    def test_a_new_contract_with_fixed_service_costs(self):
+        pid = self.manager.post('/api/records/properties', json={'company_id': 1, 'name': 'Dijk 11', 'address': 'Dijk 11', 'city': 'Delft', 'kind': 'Room', 'area': 15, 'rooms': 1}).json()['id']
+        with db.transaction() as conn:
+            tid = conn.execute("INSERT INTO tenants(company_id,name,email,phone,created_at) VALUES(1,'D. Test','d@example.com','0612345679',?)", (db.now(),)).lastrowid
+        doc = self.manager.post('/api/documents', data={'company_id': '1', 'kind': 'Contract'}, files={'file': ('huurovereenkomst.pdf', PDF, 'application/pdf')}).json()['id']
+        r = self.manager.post('/api/contracts/manual', json={'company_id': 1, 'property_id': pid, 'tenant_id': tid, 'signed_on': '2026-12-01', 'start_date': '2026-12-01',
+                                                            'basic_rent': '700', 'service_charge': '100', 'service_settled': '0', 'deposit': '0', 'document_id': doc, 'confirm_signed': True})
+        self.assertEqual(r.status_code, 200, r.text)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('SELECT service_settled FROM contracts WHERE id=?', (r.json()['id'],)).fetchone()[0], 0)
+
 if __name__ == '__main__':
     unittest.main()

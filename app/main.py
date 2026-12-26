@@ -1415,6 +1415,11 @@ def revoke_document_sharing(document_id: int, user=Depends(current_user)):
     return {'revoked': len(links)}
 
 
+def settled_flag(data):
+    """Service costs settled at the end of the year (1: an advance, the default) or fixed in the rent (0: all-in, no settlement)."""
+    return 0 if str(data.get('service_settled', '1')).strip().lower() in ('0', 'false', 'no', 'nee') else 1
+
+
 @app.post('/api/contracts/manual')
 def create_manually_signed_contract(data: dict, user=Depends(current_user)):
     """Record a tenancy after the parties have signed a PDF outside Krein."""
@@ -1451,7 +1456,7 @@ def create_manually_signed_contract(data: dict, user=Depends(current_user)):
         if signed_on > start:
             raise HTTPException(422, 'The signing date must be on or before the tenancy start date.')
         from .indexation import TYPES as CONTRACT_TYPES
-        contract_id = insert(conn, 'contracts', {'company_id': company_id, 'property_id': prop_id, 'tenant_id': tenant_id, 'signed_on': signed_on, 'start_date': start, 'end_date': end, 'status': 'active', 'deposit_cents': money(data, 'deposit', True), 'created_at': now(), 'contract_type': data.get('contract_type') if data.get('contract_type') in CONTRACT_TYPES else ''})
+        contract_id = insert(conn, 'contracts', {'company_id': company_id, 'property_id': prop_id, 'tenant_id': tenant_id, 'signed_on': signed_on, 'start_date': start, 'end_date': end, 'status': 'active', 'deposit_cents': money(data, 'deposit', True), 'created_at': now(), 'contract_type': data.get('contract_type') if data.get('contract_type') in CONTRACT_TYPES else '', 'service_settled': settled_flag(data)})
         insert(conn, 'rent_versions', {'company_id': company_id, 'contract_id': contract_id, 'effective_from': start, 'basic_cents': money(data, 'basic_rent'), 'service_cents': money(data, 'service_charge', True), 'created_at': now(), 'created_by': user['id']})
         from .portal_access import notify_tenant, share_document
         share_document(conn, company_id, contract_id, doc['id'], user['id'])
@@ -1957,6 +1962,8 @@ def create_settlement(data: dict, user=Depends(current_user)):
         marks = ','.join('?' for _ in property_ids)
         contracts = conn.execute(f'''SELECT c.*,t.name FROM contracts c JOIN tenants t ON t.id=c.tenant_id
             WHERE c.property_id IN ({marks}) AND c.start_date<=? AND (c.end_date IS NULL OR c.end_date>=?) ORDER BY c.id''', (*property_ids, f'{year}-12-31', f'{year}-01-01')).fetchall()
+        fixed = [{'contract_id': c['id'], 'tenant': c['name']} for c in contracts if not c['service_settled']]
+        contracts = [c for c in contracts if c['service_settled']]   # service costs fixed in the rent (all-in): no settlement, their share stays with the landlord
         days_by_contract = {}
         for c in contracts:
             start = max(date(year,1,1), date.fromisoformat(c['start_date']))
@@ -2005,11 +2012,11 @@ def create_settlement(data: dict, user=Depends(current_user)):
             line['advance_cents']=advances
             line['result_cents']=line['allocated_cents']-advances
         if not lines:
-            raise HTTPException(422, 'No tenancies overlap this year.')
+            raise HTTPException(422, 'No tenancies with service costs to settle overlap this year (tenancies with fixed service costs are not settled).' if fixed else 'No tenancies overlap this year.')
         group_name = group['name'] if group_id else None
         method_names={'equal':'equally by unit','floor_area':'by floor area','fixed_percentage':'by agreed percentages','tenancy_days':'single-unit cost prorated by occupancy days'}
         method_summary=', '.join(f'{c["category"]}: {method_names.get(c.get("allocation_method"),"occupancy days")}' for c in costs)
-        snapshot = {'property': group_name or prop['name'], 'service_group_id':group_id,'year': year, 'method': f'{method_summary}. Unit shares are prorated by occupancy days; vacancy share stays with the landlord. Paid advances allocated proportionally.', 'costs': costs, 'lines': lines, 'total_cents': total, 'landlord_share_cents': total-sum(x['allocated_cents'] for x in lines)}
+        snapshot = {'property': group_name or prop['name'], 'service_group_id':group_id,'year': year, 'method': f'{method_summary}. Unit shares are prorated by occupancy days; vacancy share stays with the landlord. Paid advances allocated proportionally.', 'costs': costs, 'lines': lines, 'total_cents': total, 'landlord_share_cents': total-sum(x['allocated_cents'] for x in lines), 'fixed_service': fixed}
         sid = insert(conn, 'settlements', {'company_id': prop['company_id'], 'property_id': prop['id'], 'service_group_id':group_id, 'year': year, 'snapshot': json.dumps(snapshot), 'created_by': user['id'], 'created_at': now()})
         audit(conn, user['id'], prop['company_id'], 'drafted', 'settlement', sid, {'year': year,'service_group_id':group_id})
     return {'id': sid}

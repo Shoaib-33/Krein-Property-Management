@@ -150,6 +150,12 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
             if again:
                 issue_month(conn, c['company_id'], again, user['id'], only_contracts={contract_id}, draft=True)
             conn.execute('UPDATE contracts SET status=? WHERE id=?', (status, contract_id))
+        settled = c['service_settled']
+        if data.get('service_settled') is not None:   # service costs settled at the end of the year, or fixed in the rent (all-in)
+            from .main import settled_flag
+            settled = settled_flag(data)
+            if settled != c['service_settled']:
+                conn.execute('UPDATE contracts SET service_settled=? WHERE id=?', (settled, contract_id))
         pay_at_end = c['pay_at_end']
         if data.get('pay_at_end') is not None:   # when the rent is paid: in advance, or at the end of the month (the contract says)
             pay_at_end = 1 if str(data.get('pay_at_end')).lower() in ('1', 'true', 'end') else 0
@@ -185,9 +191,9 @@ def edit_contract(contract_id: int, data: dict, user=Depends(current_user)):
                          (c['company_id'], contract_id, rent_from, basic, service, now(), user['id']))
         updated, kept = reprice(conn, user, c, rent_from) if rent_from else ([], [])
         audit(conn, user['id'], c['company_id'], 'edited', 'contract', contract_id,
-              {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'], 'pay_at_end': c['pay_at_end'],
+              {'before': {'end_date': c['end_date'], 'deposit_cents': c['deposit_cents'], 'status': c['status'], 'pay_at_end': c['pay_at_end'], 'service_settled': c['service_settled'],
                           'basic_cents': current['basic_cents'] if current else None, 'service_cents': current['service_cents'] if current else None},
-               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from},
+               'after': {'end_date': end, 'deposit_cents': deposit, 'status': status, 'pay_at_end': pay_at_end, 'service_settled': settled, 'basic_cents': basic, 'service_cents': service, 'rent_from': rent_from},
                **({'corrected_rent': corrected} if corrected else {}), **({'invoices_updated': updated} if updated else {}), **({'invoices_kept': kept} if kept else {})})
     return {'ok': True, 'rent_from': rent_from, 'corrected': bool(corrected), 'updated': updated, 'kept': kept}
 

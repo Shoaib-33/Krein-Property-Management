@@ -63,7 +63,7 @@ def prefill(property_id: int, year: int, user=Depends(current_user)):
     with connect() as conn:
         record(conn, 'properties', property_id, user, STAFF)
         utilities = [dict(u) for u in conn.execute('SELECT kind,advance_cents FROM property_utilities WHERE property_id=? AND tenant_arranges=0 ORDER BY kind', (property_id,))]
-        contracts = [dict(c) for c in conn.execute('''SELECT c.id,c.start_date,c.end_date,c.status,t.name tenant_name FROM contracts c JOIN tenants t ON t.id=c.tenant_id
+        contracts = [dict(c) for c in conn.execute('''SELECT c.id,c.start_date,c.end_date,c.status,c.service_settled,t.name tenant_name FROM contracts c JOIN tenants t ON t.id=c.tenant_id
                         WHERE c.property_id=? AND c.start_date<=? AND (c.end_date IS NULL OR c.end_date>=?) ORDER BY c.start_date''', (property_id, f'{year}-12-31', f'{year}-01-01'))]
         for c in contracts:
             c['months'] = months_in(c, year)
@@ -86,6 +86,8 @@ def save_draft(property_id: int, data: dict, user=Depends(current_user)):
             contract = None
         if not contract:
             raise HTTPException(422, 'Choose the tenancy this settlement is for.')
+        if not contract['service_settled']:
+            raise HTTPException(422, 'This tenancy has fixed service costs (all-in rent): they are not settled at the end of the year.')
         most = months_in(contract, year)
         if not most:
             raise HTTPException(422, 'This tenancy did not run in that year.')

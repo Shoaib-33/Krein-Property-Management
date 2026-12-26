@@ -353,6 +353,7 @@ window.kreinCases = (() => {
         ['deposit', 'Agreed deposit (€)', 'number', {value: amt(c.deposit_cents) || '0', step: '0.01'}],
         ['basic_rent', 'Basic monthly rent (€)', 'number', {value: amt(c.basic_cents), step: '0.01'}], ['service_charge', 'Monthly service charge (€)', 'number', {value: amt(c.service_cents) || '0', step: '0.01'}],
         ['rent_from', 'A changed rent applies from (optional)', 'date', {value: '', required: false, hint: 'Leave empty: from this month. Invoices from then on that have no payment yet get the new amount. The rent history is kept.'}],
+        selectField('service_settled', 'Service costs settled at the end of the year?', [['1', 'Yes: an advance, settled every year'], ['0', 'No: fixed in the rent (all-in), no settlement']], {value: c.service_settled === 0 ? '0' : '1', hint: 'No: the service costs are a fixed part of the rent (all-in). This tenancy is then left out of the year-end settlement.'}),
         selectField('pay_at_end', 'When is the rent paid? (as the contract says)', [['0', 'In advance, by the start of the month'], ['1', 'At the end of the month, for that month']], {value: c.pay_at_end ? '1' : '0', wide: true, hint: 'Invoices are then due on the first or on the last day of the month. Draft invoices not sent yet follow; sent invoices keep their date.'})],
         async data => { const r = await api(`/api/contracts/${c.id}/edit`, {method: 'POST', body: data}); if (after) after(); refresh();
           const T = t => window.kreinT ? kreinT(t) : t;
