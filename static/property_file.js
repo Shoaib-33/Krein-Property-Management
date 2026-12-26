@@ -269,7 +269,8 @@ window.kreinCases = (() => {
     // ---- the money of this home, at the top of the page (app/property_file.py home_money)
     const M = f.money, box = (label, value, foot, act = '') => `<div class="stat"><div class="stat-top">${e(label)}</div><div class="stat-value">${value}</div><div class="stat-foot">${foot}</div>${act ? `<div class="stat-act">${act}</div>` : ''}</div>`;
     const tempCents = M ? M.temporary_cents : live && tNow ? tNow.basic_cents + tNow.service_cents : null;
-    const changeRent = canRent && staff && live ? mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${live.id}"`) : '';
+    // Change rent corrects the rent (Edit contract or rent); finance, who cannot edit a contract, proposes a rent change instead
+    const changeRent = canRent && staff && live ? (['admin', 'manager'].includes(role) ? mb('Change rent', `data-pf="c-edit" data-id="${live.id}"`) : mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${live.id}"`)) : '';
     const pay = canRent && M && M.due ? kreinPaid.btn(M.due.invoice_id, M.due.amount_cents, M.due.number) || mb('Record payment', `data-action="staff-proof" data-id="${M.due.invoice_id}"`) : '';
     const earlier = M && M.earlier_cents > 0 ? `<span class="late-text">${eur(M.earlier_cents)}</span> <span>from earlier tenants</span>` : '';
     const figures = `<div class="summary-grid tf-stats pf-figures">

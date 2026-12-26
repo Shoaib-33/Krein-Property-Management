@@ -181,7 +181,7 @@
       contract: canPaper ? mb('Add contract', `data-action="manual-contract-form" data-id="${t.id}"`, true) : '',
       sign: canSend ? mb('Send contract for signature', `data-lease="send" data-id="${t.id}"`, true) : '',
       paper: canPaper ? mb('Signed on paper? Record it', `data-action="manual-contract-form" data-id="${t.id}"`) : '',
-      rent: canBill && current ? mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${current.id}"`) : '',
+      rent: canBill && current ? (['admin', 'manager'].includes(role) ? mb('Change rent', `data-ct-edit="${current.id}"`) : mb('Change rent', `data-action="form" data-kind="rent_proposals" data-preset-contract="${current.id}"`)) : '',   // admin/manager: correct it (Edit contract or rent)
       pay: canBill && openInv.length ? kreinPaid.btn(openInv[0].id, openInv[0].balance_cents, openInv[0].number) || mb('Record payment', `data-action="staff-proof" data-id="${openInv[0].id}"`) : '',
       invoice: canBill && current ? mb('Send invoice', 'data-tf="invoice"') : '',
       repair: canOps && current ? mb('Add repair', `data-action="form" data-kind="repairs" data-preset-contract="${current.id}"`) : '',
